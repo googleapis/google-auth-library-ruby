@@ -457,4 +457,128 @@ describe Google::Auth::ExternalAccount::Credentials do
       include_examples "project_id resolution with custom universe_domain"
     end
   end
+
+  describe "connection options" do
+    let(:subject_token_file) do
+      Tempfile.new("subject-token").tap do |f|
+        f.write "subject-token"
+        f.close
+      end
+    end
+
+    let(:identity_pool_json) do
+      {
+        type: "external_account",
+        audience: "//iam.googleapis.com/projects/123456/locations/global/workloadIdentityPools/POOL_ID/providers/PROVIDER_ID",
+        subject_token_type: "urn:ietf:params:oauth:token-type:jwt",
+        token_url: "https://sts.googleapis.com/v1/token",
+        credential_source: { file: subject_token_file.path }
+      }
+    end
+
+    let(:aws_json) do
+      {
+        type: "external_account",
+        audience: "//iam.googleapis.com/projects/123456/locations/global/workloadIdentityPools/POOL_ID/providers/PROVIDER_ID",
+        subject_token_type: "urn:ietf:params:aws:token-type:aws4_request",
+        token_url: "https://sts.googleapis.com/v1/token",
+        credential_source: {
+          "environment_id" => "aws1",
+          "region_url" => "http://169.254.169.254/latest/meta-data/placement/availability-zone",
+          "url" => "http://169.254.169.254/latest/meta-data/iam/security-credentials",
+          "regional_cred_verification_url" => "https://sts.{region}.amazonaws.com?Action=GetCallerIdentity&Version=2011-06-15"
+        }
+      }
+    end
+
+    let(:connection) { Faraday.new }
+
+    after :example do
+      subject_token_file.unlink
+    end
+
+    def make_creds json, options = {}
+      Google::Auth::ExternalAccount::Credentials.make_creds(
+        options.merge(json_key_io: StringIO.new(JSON.generate(json)))
+      )
+    end
+
+    def sts_connection creds
+      creds.instance_variable_get(:@sts_client).send(:connection)
+    end
+
+    it "uses Faraday.default_connection without connection options" do
+      creds = make_creds identity_pool_json
+
+      expect(creds.send(:connection)).to be(Faraday.default_connection)
+      expect(sts_connection(creds)).to be(Faraday.default_connection)
+    end
+
+    it "uses :default_connection for identity pool credentials" do
+      creds = make_creds identity_pool_json, default_connection: connection
+
+      expect(creds.send(:connection)).to be(connection)
+      expect(sts_connection(creds)).to be(connection)
+    end
+
+    it "uses :connection_builder for identity pool credentials" do
+      creds = make_creds identity_pool_json, connection_builder: -> { connection }
+
+      expect(creds.send(:connection)).to be(connection)
+      expect(sts_connection(creds)).to be(connection)
+    end
+
+    it "prefers :connection_builder over :default_connection" do
+      creds = make_creds identity_pool_json, default_connection: Faraday.new, connection_builder: -> { connection }
+
+      expect(creds.send(:connection)).to be(connection)
+    end
+
+    it "uses :default_connection for AWS credentials" do
+      creds = make_creds aws_json, default_connection: connection
+
+      expect(creds.send(:connection)).to be(connection)
+      expect(sts_connection(creds)).to be(connection)
+    end
+
+    it "sends the token exchange through the connection" do
+      stubs = Faraday::Adapter::Test::Stubs.new
+      stubs.post("https://sts.googleapis.com/v1/token") do
+        [200, { "Content-Type" => "application/json" },
+         JSON.generate(access_token: "exchanged-token", expires_in: 3600)]
+      end
+      test_connection = Faraday.new { |f| f.adapter :test, stubs }
+      creds = make_creds identity_pool_json, default_connection: test_connection
+
+      creds.fetch_access_token!
+
+      expect(creds.access_token).to eq("exchanged-token")
+      stubs.verify_stubbed_calls
+    end
+
+    it "receives the connection through application default credentials" do
+      key_file = Tempfile.new ["external-account", ".json"]
+      key_file.write JSON.generate(identity_pool_json)
+      key_file.close
+      ENV["GOOGLE_APPLICATION_CREDENTIALS"] = key_file.path
+
+      creds = Google::Auth.get_application_default(
+        "https://www.googleapis.com/auth/cloud-platform",
+        default_connection: connection
+      )
+
+      expect(creds).to be_a(Google::Auth::ExternalAccount::IdentityPoolCredentials)
+      expect(sts_connection(creds)).to be(connection)
+    ensure
+      ENV.delete "GOOGLE_APPLICATION_CREDENTIALS"
+      key_file&.unlink
+    end
+
+    it "keeps the existing connection when configure_connection gets none" do
+      creds = make_creds identity_pool_json, default_connection: connection
+
+      expect(creds.configure_connection({})).to be(creds)
+      expect(sts_connection(creds)).to be(connection)
+    end
+  end
 end
