@@ -153,9 +153,9 @@ module Google
 
       def initialize options = {}
         options ||= {}
-        @project_id = options[:project_id]
-        @quota_project_id = options[:quota_project_id]
-        @enable_self_signed_jwt = options[:enable_self_signed_jwt] ? true : false
+        @project_id = nil
+        @quota_project_id = nil
+        @enable_self_signed_jwt = false
         @universe_domain = DEFAULT_UNIVERSE_DOMAIN
         super options
       end
@@ -168,7 +168,7 @@ module Google
       #   domain is combined with a non-nil `target_audience`.
       def universe_domain= value
         value = normalized_universe_domain value
-        validate_target_audience_universe_domain! target_audience, value unless @updating
+        validate_target_audience_universe_domain! target_audience, value
         super value
       end
 
@@ -178,7 +178,7 @@ module Google
       # @raise [Google::Auth::InitializationError] If a non-nil `target_audience`
       #   is set for a non-default universe domain.
       def target_audience= new_target_audience
-        validate_target_audience_universe_domain! new_target_audience, universe_domain unless @updating
+        validate_target_audience_universe_domain! new_target_audience, universe_domain
         super
       end
 
@@ -256,16 +256,17 @@ module Google
         new_target_audience = options.key?(:target_audience) ? options[:target_audience] : target_audience
         validate_target_audience_universe_domain! new_target_audience, new_universe_domain
 
-        @enable_self_signed_jwt = options[:enable_self_signed_jwt] ? true : false
+        # Clear target_audience before super sets a non-default universe_domain so
+        # valid transitions never pass through (non-default universe, non-nil target_audience).
+        self.target_audience = nil if new_target_audience.nil? && non_default_universe_domain?(new_universe_domain)
+
+        if options.key? :enable_self_signed_jwt
+          @enable_self_signed_jwt = options[:enable_self_signed_jwt] ? true : false
+        end
         @project_id = options[:project_id] if options.key? :project_id
         @quota_project_id = options[:quota_project_id] if options.key? :quota_project_id
 
-        begin
-          @updating = true
-          super options
-        ensure
-          @updating = false
-        end
+        super options
 
         self
       end
@@ -278,7 +279,7 @@ module Google
       # @return [Google::Auth::ServiceAccountCredentials]
       def update_token! options = {}
         options = deep_hash_normalize options
-        if !@updating && options.key?(:universe_domain)
+        if options.key? :universe_domain
           new_ud = normalized_universe_domain options[:universe_domain]
           validate_target_audience_universe_domain! target_audience, new_ud
         end
