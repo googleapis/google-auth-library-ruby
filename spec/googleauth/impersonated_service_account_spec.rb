@@ -13,6 +13,7 @@
 # limitations under the License.
 
 require "googleauth/impersonated_service_account"
+require "tempfile"
 require_relative "../spec_helper"
 
 describe Google::Auth::ImpersonatedServiceAccountCredentials do
@@ -568,6 +569,89 @@ describe Google::Auth::ImpersonatedServiceAccountCredentials do
         
         expect(stub).to have_been_requested.once
       end
+    end
+  end
+
+  describe "connection options" do
+    let(:impersonation_url) { "https://iamcredentials.googleapis.com/v1/projects/-/serviceAccounts/test:generateAccessToken" }
+    let(:connection) { Faraday.new }
+
+    let(:impersonated_json) do
+      {
+        type: "impersonated_service_account",
+        service_account_impersonation_url: impersonation_url,
+        scopes: ["https://www.googleapis.com/auth/cloud-platform"],
+        source_credentials: {
+          type: "authorized_user",
+          client_id: "client_id",
+          client_secret: "client_secret",
+          refresh_token: "refresh_token"
+        }
+      }
+    end
+
+    def make_creds options = {}
+      Google::Auth::ImpersonatedServiceAccountCredentials.make_creds(
+        options.merge(json_key_io: StringIO.new(JSON.generate(impersonated_json)))
+      )
+    end
+
+    it "uses Faraday.default_connection without connection options" do
+      creds = make_creds
+
+      expect(creds.send(:connection)).to be(Faraday.default_connection)
+      expect(creds.source_credentials.build_default_connection).to be_nil
+    end
+
+    it "uses :default_connection for the impersonation and source credentials" do
+      creds = make_creds default_connection: connection
+
+      expect(creds.send(:connection)).to be(connection)
+      expect(creds.source_credentials.build_default_connection).to be(connection)
+    end
+
+    it "uses :connection_builder for the impersonation and source credentials" do
+      creds = make_creds connection_builder: -> { connection }
+
+      expect(creds.send(:connection)).to be(connection)
+      expect(creds.source_credentials.build_default_connection).to be(connection)
+    end
+
+    it "sends the source token and impersonation requests through the connection" do
+      stubs = Faraday::Adapter::Test::Stubs.new
+      stubs.post("https://oauth2.googleapis.com/token") do
+        [200, { "Content-Type" => "application/json" },
+         JSON.generate(access_token: "source-token", token_type: "Bearer", expires_in: 3600)]
+      end
+      stubs.post(impersonation_url) do
+        [200, { "Content-Type" => "application/json" },
+         JSON.generate(accessToken: "impersonated-token", expireTime: (Time.now + 3600).utc.iso8601)]
+      end
+      test_connection = Faraday.new { |f| f.adapter :test, stubs }
+      creds = make_creds default_connection: test_connection
+
+      creds.send :fetch_access_token!
+
+      expect(creds.access_token).to eq("impersonated-token")
+      stubs.verify_stubbed_calls
+    end
+
+    it "receives the connection through application default credentials" do
+      key_file = Tempfile.new ["impersonated", ".json"]
+      key_file.write JSON.generate(impersonated_json)
+      key_file.close
+      ENV["GOOGLE_APPLICATION_CREDENTIALS"] = key_file.path
+
+      creds = Google::Auth.get_application_default(
+        "https://www.googleapis.com/auth/cloud-platform",
+        default_connection: connection
+      )
+
+      expect(creds).to be_a(Google::Auth::ImpersonatedServiceAccountCredentials)
+      expect(creds.send(:connection)).to be(connection)
+    ensure
+      ENV.delete "GOOGLE_APPLICATION_CREDENTIALS"
+      key_file&.unlink
     end
   end
 end
