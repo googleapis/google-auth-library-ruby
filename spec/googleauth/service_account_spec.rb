@@ -26,6 +26,7 @@ require "tmpdir"
 require "os"
 
 require "apply_auth_examples"
+require "googleauth"
 require "googleauth/service_account"
 require "googleauth/service_account_jwt_header"
 require "service_account/jwt_header_auth_examples"
@@ -184,6 +185,426 @@ describe Google::Auth::ServiceAccountCredentials do
     it "supports setting the universe_domain" do
       @client.universe_domain = "myuniverse.com"
       expect(@client.universe_domain).to eq("myuniverse.com")
+    end
+
+    it "defaults to googleapis.com when initialized directly with no args, nil, or universe_domain: nil" do
+      expect(ServiceAccountCredentials.new.universe_domain).to eq("googleapis.com")
+      expect(ServiceAccountCredentials.new(nil).universe_domain).to eq("googleapis.com")
+      expect(ServiceAccountCredentials.new(universe_domain: nil).universe_domain).to eq("googleapis.com")
+    end
+
+    it "uses a self-signed JWT for direct .new without token_credential_uri (omitted or nil universe_domain)" do
+      [{}, { universe_domain: nil }].each do |ud_opts|
+        creds = ServiceAccountCredentials.new(
+          {
+            scope:       "https://www.googleapis.com/auth/cloud-platform",
+            issuer:      client_email,
+            signing_key: @key
+          }.merge(ud_opts)
+        )
+        expect(creds.universe_domain).to eq("googleapis.com")
+        expect(creds.enable_self_signed_jwt?).to eq(true)
+
+        headers = {}
+        creds.apply!(headers)
+        expect(headers[:authorization]).to start_with("Bearer ")
+        expect(WebMock).not_to have_requested(:any, /.*/)
+      end
+    end
+
+    it "uses OAuth2 for direct .new when token_credential_uri is set and universe_domain is omitted" do
+      creds = ServiceAccountCredentials.new(
+        token_credential_uri: ServiceAccountCredentials::TOKEN_CRED_URI,
+        audience:             ServiceAccountCredentials::TOKEN_CRED_URI,
+        scope:                "https://www.googleapis.com/auth/cloud-platform",
+        issuer:               client_email,
+        signing_key:          @key
+      )
+      expect(creds.universe_domain).to eq("googleapis.com")
+      expect(creds.enable_self_signed_jwt?).to eq(false)
+
+      id_creds = ServiceAccountCredentials.new(
+        target_audience: "https://pubsub.googleapis.com/",
+        issuer:          client_email,
+        signing_key:     @key
+      )
+      expect(id_creds.universe_domain).to eq("googleapis.com")
+      expect(id_creds.enable_self_signed_jwt?).to eq(false)
+    end
+
+    it "normalizes nil to googleapis.com via setter, update!, update_token!, and duplicate" do
+      @non_gdu_client.universe_domain = nil
+      expect(@non_gdu_client.universe_domain).to eq("googleapis.com")
+
+      @non_gdu_client.universe_domain = "myuniverse.com"
+      @non_gdu_client.update!(universe_domain: nil)
+      expect(@non_gdu_client.universe_domain).to eq("googleapis.com")
+
+      @non_gdu_client.universe_domain = "myuniverse.com"
+      @non_gdu_client.update_token!(universe_domain: nil)
+      expect(@non_gdu_client.universe_domain).to eq("googleapis.com")
+
+      @non_gdu_client.universe_domain = "myuniverse.com"
+      expect(@non_gdu_client.duplicate(universe_domain: nil).universe_domain).to eq("googleapis.com")
+    end
+
+    it "preserves enable_self_signed_jwt when omitted from update!" do
+      creds = ServiceAccountCredentials.make_creds(
+        json_key_io:            StringIO.new(cred_json_text),
+        scope:                  "https://www.googleapis.com/auth/cloud-platform",
+        enable_self_signed_jwt: true
+      )
+      expect(creds.enable_self_signed_jwt?).to eq(true)
+
+      creds.update!(universe_domain: nil)
+      expect(creds.enable_self_signed_jwt?).to eq(true)
+
+      creds.update!(project_id: "updated-project")
+      expect(creds.enable_self_signed_jwt?).to eq(true)
+    end
+
+    it "omits GDU token_credential_uri and audience defaults in make_creds for non-default universes" do
+      expect(@client.token_credential_uri.to_s).to eq(ServiceAccountCredentials::TOKEN_CRED_URI)
+      expect(@client.audience).to eq(ServiceAccountCredentials::TOKEN_CRED_URI)
+      expect(@non_gdu_client.token_credential_uri).to be_nil
+      expect(@non_gdu_client.audience).to be_nil
+    end
+
+    ["", false].each do |edge_domain|
+      it "permits #{edge_domain.inspect} universe_domain for self-signed JWT apply! while failing closed on OAuth flows" do
+        creds = ServiceAccountCredentials.make_creds(
+          json_key_io: StringIO.new(JSON.generate(cred_json.merge(universe_domain: edge_domain))),
+          scope:       "https://www.googleapis.com/auth/cloud-platform"
+        )
+        expect(creds.universe_domain).to eq(edge_domain)
+
+        headers = {}
+        creds.apply!(headers)
+        expect(headers[:authorization]).to start_with("Bearer ")
+        expect(WebMock).not_to have_requested(:any, /.*/)
+
+        expect(creds).not_to receive(:sleep)
+        expect { creds.fetch_access_token! }.to raise_error(Google::Auth::CredentialsError) do |error|
+          expect(error.credential_type_name).to eq("Google::Auth::ServiceAccountCredentials")
+          expect(error.principal).to eq(client_email)
+        end
+        expect(WebMock).not_to have_requested(:any, /.*/)
+      end
+
+      it "rejects #{edge_domain.inspect} universe_domain combined with target_audience" do
+        expect do
+          ServiceAccountCredentials.make_creds(
+            json_key_io:     StringIO.new(JSON.generate(cred_json.merge(universe_domain: edge_domain))),
+            target_audience: "https://svc.example.com"
+          )
+        end.to raise_error(Google::Auth::InitializationError, /target_audience is not supported/)
+      end
+    end
+  end
+
+  describe "non-default universe OAuth 2.0 guards" do
+    let(:tpc_target_audience) { "https://svc.myuniverse.com" }
+
+    describe "eager InitializationError for target_audience in non-default universes" do
+      it "rejects make_creds with target_audience for TPC JSON" do
+        expect do
+          ServiceAccountCredentials.make_creds(
+            json_key_io:     StringIO.new(cred_json_text_with_universe_domain),
+            target_audience: tpc_target_audience
+          )
+        end.to raise_error(Google::Auth::InitializationError, /target_audience.*myuniverse\.com/)
+      end
+
+      it "rejects make_creds with target_audience even when a custom non-GDU token_credential_uri is set" do
+        expect do
+          ServiceAccountCredentials.make_creds(
+            json_key_io:          StringIO.new(cred_json_text_with_universe_domain),
+            target_audience:      tpc_target_audience,
+            token_credential_uri: "https://oauth2.myuniverse.com/token",
+            audience:             "https://oauth2.myuniverse.com/token"
+          )
+        end.to raise_error(Google::Auth::InitializationError, /target_audience.*myuniverse\.com/)
+      end
+
+      it "rejects empty-string target_audience in non-default universes" do
+        expect do
+          ServiceAccountCredentials.make_creds(
+            json_key_io:     StringIO.new(cred_json_text_with_universe_domain),
+            target_audience: ""
+          )
+        end.to raise_error(Google::Auth::InitializationError, /target_audience.*myuniverse\.com/)
+
+        expect do
+          ServiceAccountCredentials.new(universe_domain: "myuniverse.com", target_audience: "")
+        end.to raise_error(Google::Auth::InitializationError, /target_audience.*myuniverse\.com/)
+
+        expect { @non_gdu_client.target_audience = "" }
+          .to raise_error(Google::Auth::InitializationError, /target_audience.*myuniverse\.com/)
+      end
+
+      it "rejects direct initialize with symbol or string keys" do
+        expect do
+          ServiceAccountCredentials.new(
+            universe_domain: "myuniverse.com",
+            target_audience: tpc_target_audience
+          )
+        end.to raise_error(Google::Auth::InitializationError, /target_audience.*myuniverse\.com/)
+
+        expect do
+          ServiceAccountCredentials.new(
+            "universe_domain" => "myuniverse.com",
+            "target_audience" => tpc_target_audience
+          )
+        end.to raise_error(Google::Auth::InitializationError, /target_audience.*myuniverse\.com/)
+      end
+
+      it "rejects Google::Auth.get_application_default with target_audience for TPC JSON" do
+        original_env = ENV[ENV_VAR]
+        Dir.mktmpdir do |dir|
+          key_path = File.join dir, "tpc_sa.json"
+          File.write key_path, cred_json_text_with_universe_domain
+          ENV[ENV_VAR] = key_path
+          expect do
+            Google::Auth.get_application_default(nil, target_audience: tpc_target_audience)
+          end.to raise_error(Google::Auth::InitializationError, /target_audience.*myuniverse\.com/)
+        end
+      ensure
+        ENV[ENV_VAR] = original_env
+      end
+
+      it "rejects Google::Auth::Credentials subclass with option or class-level target_audience for TPC JSON" do
+        id_token_creds_class = Class.new(Google::Auth::Credentials) do
+          self.scope = nil
+        end
+
+        expect do
+          id_token_creds_class.new(
+            cred_json_with_universe_domain,
+            target_audience: tpc_target_audience
+          )
+        end.to raise_error(Google::Auth::InitializationError, /target_audience.*myuniverse\.com/)
+
+        class_level_aud_creds = Class.new(Google::Auth::Credentials) do
+          self.scope = nil
+          self.target_audience = "https://svc.myuniverse.com"
+        end
+
+        expect do
+          class_level_aud_creds.new(cred_json_with_universe_domain)
+        end.to raise_error(Google::Auth::InitializationError, /target_audience.*myuniverse\.com/)
+      end
+
+      it "rejects standalone universe_domain= without mutating the object" do
+        expect { @id_client.universe_domain = "myuniverse.com" }
+          .to raise_error(Google::Auth::InitializationError, /target_audience.*myuniverse\.com/)
+        expect(@id_client.universe_domain).to eq("googleapis.com")
+      end
+
+      it "rejects standalone target_audience= without mutating the object" do
+        expect { @non_gdu_client.target_audience = tpc_target_audience }
+          .to raise_error(Google::Auth::InitializationError, /target_audience.*myuniverse\.com/)
+        expect(@non_gdu_client.target_audience).to be_nil
+      end
+
+      it "rejects update! atomically without mutating other fields (symbol and string keys)" do
+        original_scope = @id_client.scope
+        original_project_id = @id_client.project_id
+        original_quota_project_id = @id_client.quota_project_id
+
+        expect do
+          @id_client.update!(
+            universe_domain:        "myuniverse.com",
+            project_id:             "mutated-project",
+            quota_project_id:       "mutated-quota-project",
+            enable_self_signed_jwt: true,
+            scope:                  "https://www.googleapis.com/auth/cloud-platform"
+          )
+        end.to raise_error(Google::Auth::InitializationError, /target_audience.*myuniverse\.com/)
+
+        expect do
+          @id_client.update!("universe_domain" => "myuniverse.com", "project_id" => "mutated-project")
+        end.to raise_error(Google::Auth::InitializationError, /target_audience.*myuniverse\.com/)
+
+        expect(@id_client.universe_domain).to eq("googleapis.com")
+        expect(@id_client.project_id).to eq(original_project_id)
+        expect(@id_client.quota_project_id).to eq(original_quota_project_id)
+        expect(@id_client.instance_variable_get(:@enable_self_signed_jwt)).to eq(false)
+        expect(@id_client.scope).to eq(original_scope)
+      end
+
+      it "does not leave a forbidden (non-default universe, target_audience) state when super raises in update!" do
+        @id_client.id_token = "cached-gdu-id-token"
+        @id_client.expires_at = Time.now + 3600
+
+        expect do
+          @id_client.update!(
+            universe_domain: "myuniverse.com",
+            target_audience: nil,
+            scope:           ["invalid scope with spaces"]
+          )
+        end.to raise_error(ArgumentError, /space/)
+
+        expect(@id_client.universe_domain).to eq("myuniverse.com")
+        expect(@id_client.target_audience).to be_nil
+        expect(@id_client.enable_self_signed_jwt?).to eq(true)
+      end
+
+      it "rejects update_token! atomically without mutating token fields (symbol and string keys)" do
+        original_access_token = @id_client.access_token
+        original_id_token = @id_client.id_token
+        original_expires_at = @id_client.expires_at
+
+        expect do
+          @id_client.update_token!(
+            access_token:    "mutated-access-token",
+            id_token:        "mutated-id-token",
+            expires_in:      3600,
+            universe_domain: "myuniverse.com"
+          )
+        end.to raise_error(Google::Auth::InitializationError, /target_audience.*myuniverse\.com/)
+
+        expect do
+          @id_client.update_token!("access_token" => "mutated", "universe_domain" => "myuniverse.com")
+        end.to raise_error(Google::Auth::InitializationError, /target_audience.*myuniverse\.com/)
+
+        expect(@id_client.universe_domain).to eq("googleapis.com")
+        expect(@id_client.access_token).to eq(original_access_token)
+        expect(@id_client.id_token).to eq(original_id_token)
+        expect(@id_client.expires_at).to eq(original_expires_at)
+      end
+
+      it "rejects duplicate when resulting state combines target_audience with non-default universe" do
+        expect { @id_client.duplicate(universe_domain: "myuniverse.com") }
+          .to raise_error(Google::Auth::InitializationError, /target_audience.*myuniverse\.com/)
+        expect { @non_gdu_client.duplicate(target_audience: tpc_target_audience) }
+          .to raise_error(Google::Auth::InitializationError, /target_audience.*myuniverse\.com/)
+      end
+
+      it "allows valid combined transitions via update!, duplicate, and resetting universe_domain to nil" do
+        @id_client.update!(
+          universe_domain: "myuniverse.com",
+          target_audience: nil,
+          scope:           "https://www.googleapis.com/auth/cloud-platform"
+        )
+        expect(@id_client.universe_domain).to eq("myuniverse.com")
+        expect(@id_client.target_audience).to be_nil
+
+        gdu_id_client = ServiceAccountCredentials.make_creds(
+          json_key_io:     StringIO.new(cred_json_text),
+          target_audience: "https://pubsub.googleapis.com/"
+        )
+        tpc_dup = gdu_id_client.duplicate(
+          universe_domain: "myuniverse.com",
+          target_audience: nil,
+          scope:           "https://www.googleapis.com/auth/cloud-platform"
+        )
+        expect(tpc_dup.universe_domain).to eq("myuniverse.com")
+        expect(tpc_dup.target_audience).to be_nil
+
+        # Reverse combined transition: (TPC, nil) -> (GDU, target_audience)
+        gdu_dup = @non_gdu_client.duplicate(
+          universe_domain: "googleapis.com",
+          target_audience: "https://pubsub.googleapis.com/",
+          scope:           nil
+        )
+        expect(gdu_dup.universe_domain).to eq("googleapis.com")
+        expect(gdu_dup.target_audience).to eq("https://pubsub.googleapis.com/")
+
+        @non_gdu_client.update!(
+          universe_domain: "googleapis.com",
+          target_audience: "https://pubsub.googleapis.com/",
+          scope:           nil
+        )
+        expect(@non_gdu_client.universe_domain).to eq("googleapis.com")
+        expect(@non_gdu_client.target_audience).to eq("https://pubsub.googleapis.com/")
+        # Note: token_credential_uri/audience omitted in TPC make_creds remain nil until explicitly set
+        expect(@non_gdu_client.token_credential_uri).to be_nil
+        expect(@non_gdu_client.audience).to be_nil
+      end
+    end
+
+    describe "operational CredentialsError guards" do
+      def assert_fails_closed_without_retries creds
+        refresh_notified = false
+        creds.on_refresh { refresh_notified = true }
+        [:fetch_access_token, :fetch_access_token!, :refresh!, :generate_access_token_request, :to_jwt].each do |meth|
+          expected_op = meth == :refresh! ? "fetch_access_token!" : meth.to_s
+          expect(creds).not_to receive(:sleep)
+          expect { creds.public_send(meth) }.to raise_error(
+            Google::Auth::CredentialsError,
+            /#{Regexp.escape expected_op}.*myuniverse\.com/
+          ) do |error|
+            expect(error.credential_type_name).to eq("Google::Auth::ServiceAccountCredentials")
+            expect(error.principal).to eq(client_email)
+          end
+        end
+        expect(refresh_notified).to eq(false)
+        expect(WebMock).not_to have_requested(:any, /.*/)
+      end
+
+      it "fails closed with zero retries on TPC ServiceAccountCredentials" do
+        assert_fails_closed_without_retries @non_gdu_client
+      end
+
+      it "fails closed even when a custom non-GDU token_credential_uri is configured" do
+        custom_tpc_client = ServiceAccountCredentials.make_creds(
+          json_key_io:          StringIO.new(cred_json_text_with_universe_domain),
+          scope:                "https://www.googleapis.com/auth/cloud-platform",
+          token_credential_uri: "https://oauth2.myuniverse.com/token",
+          audience:             "https://oauth2.myuniverse.com/token"
+        )
+        assert_fails_closed_without_retries custom_tpc_client
+      end
+
+      it "fails closed on Google::Auth::Credentials#client while keeping updater_proc self-signed JWT working" do
+        wrapped_creds = Google::Auth::Credentials.new(
+          cred_json_with_universe_domain,
+          scope: "https://www.googleapis.com/auth/cloud-platform"
+        )
+        expect(wrapped_creds.universe_domain).to eq("myuniverse.com")
+
+        headers = wrapped_creds.updater_proc.call({})
+        expect(headers[:authorization]).to start_with("Bearer ")
+        token = headers[:authorization].sub(/^Bearer /, "")
+        payload, _header = JWT.decode(token, @key.public_key, true, algorithm: "RS256")
+        expect(payload["iss"]).to eq(client_email)
+        expect(payload["scope"]).to eq("https://www.googleapis.com/auth/cloud-platform")
+        expect(WebMock).not_to have_requested(:any, /.*/)
+
+        assert_fails_closed_without_retries wrapped_creds.client
+      end
+
+      it "keeps ImpersonatedServiceAccountCredentials working with TPC ServiceAccountCredentials" do
+        impersonation_url =
+          "https://iamcredentials.myuniverse.com/v1/projects/-/serviceAccounts/target@myuniverse.iam.gserviceaccount.com:generateAccessToken"
+        impersonation_stub = stub_request(:post, impersonation_url)
+                             .with(headers: { "Authorization" => /\ABearer / })
+                             .to_return(
+                               status:  200,
+                               body:    JSON.generate(
+                                 accessToken: "impersonated-tpc-token",
+                                 expireTime:  (Time.now.utc + 3600).iso8601
+                               ),
+                               headers: { "Content-Type" => "application/json" }
+                             )
+
+        impersonated = Google::Auth::ImpersonatedServiceAccountCredentials.new(
+          base_credentials:  @non_gdu_client,
+          impersonation_url: impersonation_url,
+          scope:             "https://www.googleapis.com/auth/cloud-platform"
+        )
+        headers = {}
+        impersonated.apply!(headers)
+        expect(headers[:authorization]).to eq("Bearer impersonated-tpc-token")
+        expect(impersonation_stub).to have_been_requested.once
+      end
+
+      it "preserves GDU to_jwt and generate_access_token_request behavior" do
+        expect(@client.to_jwt).to be_a(String)
+        params = @client.generate_access_token_request
+        expect(params["grant_type"]).to eq("urn:ietf:params:oauth:grant-type:jwt-bearer")
+        expect(params["assertion"]).to be_a(String)
+      end
     end
   end
 
