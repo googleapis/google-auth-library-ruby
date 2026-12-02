@@ -193,6 +193,45 @@ describe Google::Auth::ServiceAccountCredentials do
       expect(ServiceAccountCredentials.new(universe_domain: nil).universe_domain).to eq("googleapis.com")
     end
 
+    it "uses a self-signed JWT for direct .new without token_credential_uri (omitted or nil universe_domain)" do
+      [{}, { universe_domain: nil }].each do |ud_opts|
+        creds = ServiceAccountCredentials.new(
+          {
+            scope:       "https://www.googleapis.com/auth/cloud-platform",
+            issuer:      client_email,
+            signing_key: @key
+          }.merge(ud_opts)
+        )
+        expect(creds.universe_domain).to eq("googleapis.com")
+        expect(creds.enable_self_signed_jwt?).to eq(true)
+
+        headers = {}
+        creds.apply!(headers)
+        expect(headers[:authorization]).to start_with("Bearer ")
+        expect(WebMock).not_to have_requested(:any, /.*/)
+      end
+    end
+
+    it "uses OAuth2 for direct .new when token_credential_uri is set and universe_domain is omitted" do
+      creds = ServiceAccountCredentials.new(
+        token_credential_uri: ServiceAccountCredentials::TOKEN_CRED_URI,
+        audience:             ServiceAccountCredentials::TOKEN_CRED_URI,
+        scope:                "https://www.googleapis.com/auth/cloud-platform",
+        issuer:               client_email,
+        signing_key:          @key
+      )
+      expect(creds.universe_domain).to eq("googleapis.com")
+      expect(creds.enable_self_signed_jwt?).to eq(false)
+
+      id_creds = ServiceAccountCredentials.new(
+        target_audience: "https://pubsub.googleapis.com/",
+        issuer:          client_email,
+        signing_key:     @key
+      )
+      expect(id_creds.universe_domain).to eq("googleapis.com")
+      expect(id_creds.enable_self_signed_jwt?).to eq(false)
+    end
+
     it "normalizes nil to googleapis.com via setter, update!, update_token!, and duplicate" do
       @non_gdu_client.universe_domain = nil
       expect(@non_gdu_client.universe_domain).to eq("googleapis.com")

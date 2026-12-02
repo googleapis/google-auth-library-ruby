@@ -66,7 +66,8 @@ module Google
         # obtain an OAuth token, OR if there are scopes but also an assertion
         # that they are default scopes that shouldn't be used to fetch a token,
         # OR we are not in the default universe and thus OAuth isn't supported.
-        target_audience.nil? && (scope.nil? || @enable_self_signed_jwt || non_default_universe_domain?)
+        target_audience.nil? &&
+          (scope.nil? || token_credential_uri.nil? || @enable_self_signed_jwt || non_default_universe_domain?)
       end
 
       # Creates a ServiceAccountCredentials.
