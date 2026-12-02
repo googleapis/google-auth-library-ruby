@@ -258,7 +258,7 @@ module Google
 
         # Clear target_audience before super sets a non-default universe_domain so
         # valid transitions never pass through (non-default universe, non-nil target_audience).
-        self.target_audience = nil if new_target_audience.nil? && non_default_universe_domain?(new_universe_domain)
+        self.target_audience = nil if new_target_audience.nil? && new_universe_domain != DEFAULT_UNIVERSE_DOMAIN
 
         if options.key? :enable_self_signed_jwt
           @enable_self_signed_jwt = options[:enable_self_signed_jwt] ? true : false
@@ -295,8 +295,8 @@ module Google
 
       private
 
-      def non_default_universe_domain? domain = universe_domain
-        domain != DEFAULT_UNIVERSE_DOMAIN
+      def non_default_universe_domain?
+        universe_domain != DEFAULT_UNIVERSE_DOMAIN
       end
 
       def normalized_universe_domain value
@@ -304,7 +304,7 @@ module Google
       end
 
       def validate_target_audience_universe_domain! audience, domain
-        return if audience.nil? || !non_default_universe_domain?(domain)
+        return if audience.nil? || domain == DEFAULT_UNIVERSE_DOMAIN
 
         raise InitializationError,
               "target_audience is not supported for ServiceAccountCredentials in " \
