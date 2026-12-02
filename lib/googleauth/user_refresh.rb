@@ -111,20 +111,21 @@ module Google
         super options
       end
 
-      # Sets the universe domain for these credentials.
-      # Only the default universe (`googleapis.com`) is supported for user
-      # refresh credentials; `nil` is also permitted.
+      # Sets the universe domain for these credentials, normalizing `nil` to
+      # the default universe domain (`googleapis.com`). Only the default
+      # universe is supported for user refresh credentials.
       #
       # @param value [String, nil] The universe domain
       # @raise [Google::Auth::InitializationError] If a non-default universe domain is provided
       def universe_domain= value
-        unless value.nil? || value == DEFAULT_UNIVERSE_DOMAIN
+        value = DEFAULT_UNIVERSE_DOMAIN if value.nil?
+        unless value == DEFAULT_UNIVERSE_DOMAIN
           raise InitializationError,
                 "UserRefreshCredentials is only supported in the default universe " \
                 "(#{DEFAULT_UNIVERSE_DOMAIN}), got #{value.inspect}"
         end
 
-        super
+        super value
       end
 
       # Creates a duplicate of these credentials

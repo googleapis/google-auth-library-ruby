@@ -320,18 +320,31 @@ describe Google::Auth::UserRefreshCredentials do
       expect(creds.duplicate.universe_domain).to eq("googleapis.com")
     end
 
-    it "permits explicit nil universe_domain" do
+    it "normalizes a nil universe_domain to googleapis.com in initialize" do
       creds = UserRefreshCredentials.new(
         client_id:       "client123",
         client_secret:   "privatekey",
         refresh_token:   "refreshtoken",
         universe_domain: nil
       )
-      expect(creds.universe_domain).to be_nil
-      expect(creds.duplicate.universe_domain).to be_nil
+      expect(creds.universe_domain).to eq("googleapis.com")
+      expect(creds.duplicate.universe_domain).to eq("googleapis.com")
 
+      creds = UserRefreshCredentials.new(
+        "client_id"       => "client123",
+        "client_secret"   => "privatekey",
+        "refresh_token"   => "refreshtoken",
+        "universe_domain" => nil
+      )
+      expect(creds.universe_domain).to eq("googleapis.com")
+    end
+
+    it "normalizes a nil universe_domain via setter, update!, update_token!, and duplicate" do
       @client.universe_domain = nil
-      expect(@client.universe_domain).to be_nil
+      expect(@client.universe_domain).to eq("googleapis.com")
+      expect(@client.update!(universe_domain: nil).universe_domain).to eq("googleapis.com")
+      expect(@client.update_token!(universe_domain: nil).universe_domain).to eq("googleapis.com")
+      expect(@client.duplicate(universe_domain: nil).universe_domain).to eq("googleapis.com")
     end
 
     it "rejects a non-default universe_domain in make_creds" do
