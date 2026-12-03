@@ -1,5 +1,14 @@
 # Release History
 
+### 1.17.9 (2026-12-03)
+
+#### Bug Fixes
+
+* default universe_domain to googleapis.com in UserRefreshCredentials ([#617](https://github.com/googleapis/google-auth-library-ruby/issues/617)) 
+* preserve top-level universe_domain in ImpersonatedServiceAccountCredentials ([#615](https://github.com/googleapis/google-auth-library-ruby/issues/615)) 
+* prevent OAuth2 token requests for non-default universe in ServiceAccountCredentials ([#620](https://github.com/googleapis/google-auth-library-ruby/issues/620)) 
+* reject non-default universe_domain in UserRefreshCredentials ([#614](https://github.com/googleapis/google-auth-library-ruby/issues/614)) 
+
 ### 1.17.8 (2026-11-22)
 
 #### Bug Fixes
