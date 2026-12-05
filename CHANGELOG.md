@@ -1,5 +1,11 @@
 # Release History
 
+### 1.17.10 (2026-12-05)
+
+#### Bug Fixes
+
+* convert executable timeout_millis to seconds for Timeout.timeout ([#604](https://github.com/googleapis/google-auth-library-ruby/issues/604)) ([835977f](https://github.com/googleapis/google-auth-library-ruby/commit/835977f503f203eb89cda831aa8d0b356d0bd972)), refs [#595](https://github.com/googleapis/google-auth-library-ruby/issues/595)
+
 ### 1.17.9 (2026-12-03)
 
 #### Bug Fixes
