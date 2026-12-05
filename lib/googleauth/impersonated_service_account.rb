@@ -140,7 +140,7 @@ module Google
           source_credentials: source_credentials,
           impersonation_url:  impersonation_url,
           scope:              scope
-        )
+        ).configure_connection(options)
       end
       private_class_method :make_creds_from_json
 
@@ -279,6 +279,24 @@ module Google
         else
           :unknown
         end
+      end
+
+      # Sets the connection for token requests: the impersonation request, and
+      # the source credentials' token requests when they support it.
+      #
+      # @param options [Hash] Connection options
+      # @option options [Proc] :connection_builder A `Proc` that returns a
+      #   connection. Takes precedence over `:default_connection`.
+      # @option options [Faraday::Connection] :default_connection The
+      #   connection to use
+      # @return [self]
+      def configure_connection options
+        connection = options[:connection_builder]&.call || options[:default_connection]
+        return self unless connection
+
+        self.default_connection = connection
+        @source_credentials.configure_connection options if @source_credentials.respond_to? :configure_connection
+        self
       end
 
       private

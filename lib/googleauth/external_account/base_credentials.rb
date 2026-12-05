@@ -99,6 +99,24 @@ module Google
           @audience
         end
 
+        # Sets the connection for token requests, such as the STS token
+        # exchange and service account impersonation.
+        #
+        # @param options [Hash] Connection options
+        # @option options [Proc] :connection_builder A `Proc` that returns a
+        #   connection. Takes precedence over `:default_connection`.
+        # @option options [Faraday::Connection] :default_connection The
+        #   connection to use
+        # @return [self]
+        def configure_connection options
+          connection = options[:connection_builder]&.call || options[:default_connection]
+          return self unless connection
+
+          self.default_connection = connection
+          @sts_client = build_sts_client
+          self
+        end
+
         private
 
         def token_type
@@ -128,12 +146,16 @@ module Google
           @expires_at = nil
           @access_token = nil
 
-          @sts_client = Google::Auth::OAuth2::STSClient.new(
+          @sts_client = build_sts_client
+          return unless @workforce_pool_user_project && !is_workforce_pool?
+          raise InitializationError, "workforce_pool_user_project should not be set for non-workforce pool credentials."
+        end
+
+        def build_sts_client
+          Google::Auth::OAuth2::STSClient.new(
             token_exchange_endpoint: @token_url,
             connection: default_connection
           )
-          return unless @workforce_pool_user_project && !is_workforce_pool?
-          raise InitializationError, "workforce_pool_user_project should not be set for non-workforce pool credentials."
         end
 
         # Exchange tokens at STS endpoint

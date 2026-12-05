@@ -53,6 +53,10 @@ module Google
         # @param options [Hash] Options for creating credentials
         # @option options [IO] :json_key_io (required) An IO object containing the JSON key
         # @option options [String,Array,nil] :scope The scope(s) to access
+        # @option options [Proc] :connection_builder A `Proc` that returns a
+        #   connection to use for token requests
+        # @option options [Faraday::Connection] :default_connection The
+        #   connection to use for token requests
         # @return [Google::Auth::ExternalAccount::AwsCredentials,
         #   Google::Auth::ExternalAccount::IdentityPoolCredentials,
         #   Google::Auth::ExternalAccount::PluggableAuthCredentials]
@@ -74,11 +78,13 @@ module Google
           user_creds = read_json_key json_key_io
 
           # AWS credentials is determined by aws subject token type
-          return make_aws_credentials user_creds, scope if user_creds[:subject_token_type] == AWS_SUBJECT_TOKEN_TYPE
+          if user_creds[:subject_token_type] == AWS_SUBJECT_TOKEN_TYPE
+            return make_aws_credentials(user_creds, scope).configure_connection(options)
+          end
 
           raise InitializationError, MISSING_CREDENTIAL_SOURCE if user_creds[:credential_source].nil?
           user_creds[:scope] = scope
-          make_external_account_credentials user_creds
+          make_external_account_credentials(user_creds).configure_connection(options)
         end
 
         # Reads the required fields from the JSON.
