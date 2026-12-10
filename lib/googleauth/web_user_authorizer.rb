@@ -123,6 +123,9 @@ module Google
       #  Current request
       # @return (Google::Auth::UserRefreshCredentials, String)
       #  credentials & next URL to redirect to
+      # @raise [Google::Auth::AuthorizationError]
+      #  If the authorization code is missing, there's an error in the callback
+      #  state, or the state token is missing or does not match
       def handle_auth_callback user_id, request
         callback_state, redirect_uri = WebUserAuthorizer.extract_callback_state(
           request
@@ -188,7 +191,7 @@ module Google
       #  Stored credentials, nil if none present
       # @raise [Google::Auth::AuthorizationError]
       #  If the authorization code is missing, there's an error in the request,
-      #  or the state token doesn't match
+      #  or the state token is missing or does not match
       def get_credentials user_id, request = nil, scope = nil
         if request&.session&.key? CALLBACK_STATE_KEY
           # Note - in theory, no need to check required scope as this is
@@ -234,7 +237,8 @@ module Google
         :web_user_authorization
       end
 
-      # Verifies the results of an authorization callback
+      # Verifies the results of an authorization callback. Requires a non-empty
+      # String state token in both the session and the callback state.
       #
       # @param [Hash] state
       #  Callback state
@@ -242,11 +246,13 @@ module Google
       #  The authorization code
       # @option state [String] ERROR_CODE_KEY
       #  Error message if failed
+      # @option state [String] SESSION_ID_KEY
+      #  State token from the callback
       # @param [Rack::Request] request
       #  Current request
       # @raise [Google::Auth::AuthorizationError]
-      #  If the authorization code is missing, there's an error in the callback state,
-      #  or the state token doesn't match
+      #  If the authorization code is missing, there's an error in the callback
+      #  state, or the state token is missing or does not match
       def self.validate_callback_state state, request
         if state[AUTH_CODE_KEY].nil?
           raise AuthorizationError.with_details(
@@ -262,7 +268,12 @@ module Google
             credential_type_name: name,
             principal: principal
           )
-        elsif request.session[XSRF_KEY] != state[SESSION_ID_KEY]
+        end
+
+        session_token = request.session[XSRF_KEY] if request.session
+        state_token = state[SESSION_ID_KEY]
+        unless session_token.is_a?(String) && !session_token.empty? &&
+               state_token.is_a?(String) && session_token == state_token
           raise AuthorizationError.with_details(
             INVALID_STATE_TOKEN_ERROR,
             credential_type_name: name,
