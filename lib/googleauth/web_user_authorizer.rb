@@ -13,6 +13,7 @@
 # limitations under the License.
 
 require "json"
+require "openssl"
 require "googleauth/errors"
 require "googleauth/signet"
 require "googleauth/user_authorizer"
@@ -271,16 +272,24 @@ module Google
         end
 
         session_token = request.session[XSRF_KEY] if request.session
-        state_token = state[SESSION_ID_KEY]
-        unless session_token.is_a?(String) && !session_token.empty? &&
-               state_token.is_a?(String) && session_token == state_token
-          raise AuthorizationError.with_details(
-            INVALID_STATE_TOKEN_ERROR,
-            credential_type_name: name,
-            principal: principal
-          )
-        end
+        return if valid_state_token? session_token, state[SESSION_ID_KEY]
+
+        raise AuthorizationError.with_details(
+          INVALID_STATE_TOKEN_ERROR,
+          credential_type_name: name,
+          principal: principal
+        )
       end
+
+      # @private
+      def self.valid_state_token? session_token, state_token
+        session_token.is_a?(String) &&
+          !session_token.empty? &&
+          state_token.is_a?(String) &&
+          session_token.bytesize == state_token.bytesize &&
+          OpenSSL.fixed_length_secure_compare(session_token, state_token)
+      end
+      private_class_method :valid_state_token?
 
       # Small Rack app which acts as the default callback handler for the app.
       #
