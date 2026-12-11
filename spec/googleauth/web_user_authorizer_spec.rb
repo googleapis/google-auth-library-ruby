@@ -161,6 +161,203 @@ describe Google::Auth::WebUserAuthorizer do
       end
     end
   end
+
+  shared_examples "validates callback state token" do
+    let :token_json do
+      JSON.generate("access_token" => "1/abc123",
+                    "token_type"   => "Bearer",
+                    "expires_in"   => 3600)
+    end
+
+    before :example do
+      stub_request(:post, "https://oauth2.googleapis.com/token")
+        .to_return(body:    token_json,
+                   status:  200,
+                   headers: { "Content-Type" => "application/json" })
+    end
+
+    def build_callback_request params:, session_token: :omit
+      query = URI.encode_www_form params
+      env = Rack::MockRequest.env_for(
+        "http://example.com:8080/oauth2callback?#{query}",
+        "REMOTE_ADDR" => "10.10.10.10"
+      )
+      req = Rack::Request.new env
+      req.session["g-xsrf-token"] = session_token unless session_token == :omit
+      req
+    end
+
+    def expect_authorization_error message = "State token does not match expected value"
+      expect { credentials }.to raise_error do |error|
+        expect(error).to be_a(Google::Auth::AuthorizationError)
+        expect(error.message).to eq(message)
+        expect(error.credential_type_name).to eq("Google::Auth::WebUserAuthorizer")
+        expect(error.principal).to eq(:web_user_authorization)
+      end
+      expect(WebMock).not_to have_requested(:post, "https://oauth2.googleapis.com/token")
+      expect(token_store.load("user1")).to be_nil
+    end
+
+    context "when session has no token and callback has no state parameter" do
+      let(:request) { build_callback_request params: { "code" => "authcode" } }
+
+      it "raises AuthorizationError without requesting a token" do
+        expect_authorization_error
+      end
+    end
+
+    context "when session has no token and state JSON omits session_id" do
+      let :request do
+        build_callback_request(
+          params: {
+            "code"  => "authcode",
+            "state" => JSON.generate("current_uri" => "/foo")
+          }
+        )
+      end
+
+      it "raises AuthorizationError without requesting a token" do
+        expect_authorization_error
+      end
+    end
+
+    context "when session has a token and callback has no state parameter" do
+      let(:request) { build_callback_request params: { "code" => "authcode" }, session_token: "abc" }
+
+      it "raises AuthorizationError without requesting a token" do
+        expect_authorization_error
+      end
+    end
+
+    context "when session and callback state both have empty-string tokens" do
+      let :request do
+        build_callback_request(
+          params: {
+            "code"  => "authcode",
+            "state" => JSON.generate("current_uri" => "/foo", "session_id" => "")
+          },
+          session_token: ""
+        )
+      end
+
+      it "raises AuthorizationError without requesting a token" do
+        expect_authorization_error
+      end
+    end
+
+    {
+      "number" => 123,
+      "array"  => ["abc"],
+      "object" => { "id" => "abc" },
+      "null"   => nil
+    }.each do |type_name, value|
+      context "when callback session_id is a JSON #{type_name} with a string session token" do
+        let :request do
+          build_callback_request(
+            params: {
+              "code"  => "authcode",
+              "state" => JSON.generate("current_uri" => "/foo", "session_id" => value)
+            },
+            session_token: "abc"
+          )
+        end
+
+        it "raises AuthorizationError without requesting a token" do
+          expect_authorization_error
+        end
+      end
+
+      context "when callback session_id and session token are both a JSON #{type_name}" do
+        let :request do
+          build_callback_request(
+            params: {
+              "code"  => "authcode",
+              "state" => JSON.generate("current_uri" => "/foo", "session_id" => value)
+            },
+            session_token: value
+          )
+        end
+
+        it "raises AuthorizationError without requesting a token" do
+          expect_authorization_error
+        end
+      end
+    end
+
+    context "when session token and callback state token have different lengths" do
+      let :request do
+        build_callback_request(
+          params: {
+            "code"  => "authcode",
+            "state" => JSON.generate("current_uri" => "/foo", "session_id" => "abc")
+          },
+          session_token: "abcd"
+        )
+      end
+
+      it "raises AuthorizationError without requesting a token" do
+        expect_authorization_error
+      end
+    end
+
+    context "when session token and callback state token differ in byte size with equal char length" do
+      let :request do
+        build_callback_request(
+          params: {
+            "code"  => "authcode",
+            "state" => JSON.generate("current_uri" => "/foo", "session_id" => "a")
+          },
+          session_token: "\u00e9"
+        )
+      end
+
+      it "raises AuthorizationError without requesting a token" do
+        expect_authorization_error
+      end
+    end
+
+    context "when code is missing and state token is absent" do
+      let(:request) { build_callback_request params: {} }
+
+      it "raises missing code AuthorizationError before checking state token" do
+        expect_authorization_error "Missing authorization code in request"
+      end
+    end
+
+    context "when error is present and state token is absent" do
+      let(:request) { build_callback_request params: { "code" => "authcode", "error" => "access_denied" } }
+
+      it "raises callback error AuthorizationError before checking state token" do
+        expect_authorization_error "Authorization error: access_denied"
+      end
+    end
+
+    context "when callback follows get_authorization_url" do
+      let :request do
+        init_env = Rack::MockRequest.env_for(
+          "http://example.com:8080/test",
+          "REMOTE_ADDR" => "10.10.10.10"
+        )
+        init_request = Rack::Request.new init_env
+        auth_url = authorizer.get_authorization_url request: init_request, redirect_to: "/foo"
+        state_param = URI.decode_www_form(URI.parse(auth_url).query).assoc("state")[1]
+
+        callback_query = URI.encode_www_form("code" => "authcode", "state" => state_param)
+        callback_env = Rack::MockRequest.env_for(
+          "http://example.com:8080/oauth2callback?#{callback_query}",
+          "REMOTE_ADDR"  => "10.10.10.10",
+          "rack.session" => init_request.session
+        )
+        Rack::Request.new callback_env
+      end
+
+      it "returns credentials and redirects to the requested URL" do
+        expect(credentials).to be_instance_of(Google::Auth::UserRefreshCredentials)
+        expect(next_url).to eq("/foo")
+        expect(WebMock).to have_requested(:post, "https://oauth2.googleapis.com/token").once
+      end
+    end
+  end
   
 
   describe "#handle_auth_callback" do
@@ -169,6 +366,7 @@ describe Google::Auth::WebUserAuthorizer do
     let(:next_url) { result[1] }
 
     it_behaves_like "handles callback"
+    it_behaves_like "validates callback state token"
     
     context "when code is missing from request" do
       let :env do
@@ -234,6 +432,7 @@ describe Google::Auth::WebUserAuthorizer do
     end
 
     it_behaves_like "handles callback"
+    it_behaves_like "validates callback state token"
     
     context "when code is missing from request" do
       let :env do
