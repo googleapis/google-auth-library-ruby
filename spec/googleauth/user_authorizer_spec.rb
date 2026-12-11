@@ -248,6 +248,51 @@ describe Google::Auth::UserAuthorizer do
       end
     end
 
+    context "with a nil expiration time" do
+      let :token_json do
+        JSON.generate(
+          access_token:           "accesstoken",
+          refresh_token:          "refreshtoken",
+          expiration_time_millis: nil
+        )
+      end
+
+      let :credentials do
+        token_store.store "user1", token_json
+        authorizer.get_credentials "user1"
+      end
+
+      it "should not raise an error" do
+        expect { credentials }.not_to raise_error
+      end
+
+      it "should fall back to an expiration time of 0" do
+        expect(credentials.expires_at).to eq Time.at(0)
+      end
+    end
+
+    context "with no expiration time" do
+      let :token_json do
+        JSON.generate(
+          access_token:  "accesstoken",
+          refresh_token: "refreshtoken"
+        )
+      end
+
+      let :credentials do
+        token_store.store "user1", token_json
+        authorizer.get_credentials "user1"
+      end
+
+      it "should not raise an error" do
+        expect { credentials }.not_to raise_error
+      end
+
+      it "should fall back to an expiration time of 0" do
+        expect(credentials.expires_at).to eq Time.at(0)
+      end
+    end
+
     context "with an invalid user id" do
       it "should return nil" do
         expect(authorizer.get_credentials("notauser")).to be_nil
