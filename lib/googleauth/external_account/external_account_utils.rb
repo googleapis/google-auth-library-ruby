@@ -86,7 +86,8 @@ module Google
           segments = (@audience || "").split "/"
           idx = segments.index "projects"
           return nil if idx.nil? || idx + 1 == segments.size
-          segments[idx + 1]
+          project_number = segments[idx + 1]
+          project_number unless project_number.empty?
         end
 
         # Normalizes a timestamp value to a Time object

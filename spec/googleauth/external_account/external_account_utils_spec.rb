@@ -71,6 +71,16 @@ describe Google::Auth::ExternalAccount::ExternalAccountUtils do
       instance.audience = nil
       expect(instance.project_number).to be_nil
     end
+
+    it "returns nil when the project number segment is empty" do
+      instance.audience = "//iam.googleapis.com/projects//locations/global/workloadIdentityPools/POOL_ID/providers/PROVIDER_ID"
+      expect(instance.project_number).to be_nil
+    end
+
+    it "returns nil when 'projects' is followed only by a separator" do
+      instance.audience = "//iam.googleapis.com/projects/"
+      expect(instance.project_number).to be_nil
+    end
   end
 
   describe "#project_id" do
@@ -151,6 +161,19 @@ describe Google::Auth::ExternalAccount::ExternalAccountUtils do
 
         expect(universe_instance.project_id).to be_nil
         expect(a_request(:any, %r{cloudresourcemanager})).not_to have_been_made
+      end
+
+      it "falls back to workforce_pool_user_project when the project number segment is empty" do
+        universe_instance.audience =
+          "//iam.googleapis.com/projects//locations/global/workloadIdentityPools/POOL_ID/providers/PROVIDER_ID"
+        universe_instance.workforce_pool_user_project = "789012"
+        stub = stub_request(:get, "https://cloudresourcemanager.googleapis.com/v1/projects/789012")
+               .with(headers: crm_headers)
+               .to_return(status: 200, body: JSON.generate(projectId: "fallback-project"))
+
+        expect(universe_instance.project_id).to eq("fallback-project")
+        expect(stub).to have_been_requested.once
+        expect(a_request(:any, %r{/v1/projects/?$})).not_to have_been_made
       end
 
       it "skips HTTP request when scope is nil" do
