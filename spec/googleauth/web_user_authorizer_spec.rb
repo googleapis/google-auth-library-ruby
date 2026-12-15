@@ -176,11 +176,11 @@ describe Google::Auth::WebUserAuthorizer do
                    headers: { "Content-Type" => "application/json" })
     end
 
-    def build_callback_request params:, session_token: :omit
+    def build_callback_request params:, session_token: :omit, rack_env: {}
       query = URI.encode_www_form params
       env = Rack::MockRequest.env_for(
         "http://example.com:8080/oauth2callback?#{query}",
-        "REMOTE_ADDR" => "10.10.10.10"
+        { "REMOTE_ADDR" => "10.10.10.10" }.merge(rack_env)
       )
       req = Rack::Request.new env
       req.session["g-xsrf-token"] = session_token unless session_token == :omit
@@ -366,7 +366,25 @@ describe Google::Auth::WebUserAuthorizer do
     let(:next_url) { result[1] }
 
     it_behaves_like "handles callback"
-    it_behaves_like "validates callback state token"
+    it_behaves_like "validates callback state token" do
+      # Only handle_auth_callback can reach the state check without a session.
+      # The deferred flow stores the callback state in the session first.
+      context "when the request has no session" do
+        let :request do
+          build_callback_request(
+            params: {
+              "code"  => "authcode",
+              "state" => JSON.generate("current_uri" => "/foo", "session_id" => "abc")
+            },
+            rack_env: { "rack.session" => nil }
+          )
+        end
+
+        it "raises AuthorizationError without requesting a token" do
+          expect_authorization_error
+        end
+      end
+    end
     
     context "when code is missing from request" do
       let :env do
