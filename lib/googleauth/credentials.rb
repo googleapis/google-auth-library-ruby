@@ -79,6 +79,10 @@ module Google
       # The default target audience ID to be used when none is provided during initialization.
       AUDIENCE = "https://oauth2.googleapis.com/token".freeze
 
+      # @private
+      WRAPPER_ONLY_OPTIONS = [:project_id, :project, :quota_project_id, :logger].freeze
+      private_constant :WRAPPER_ONLY_OPTIONS
+
       @audience = @scope = @target_audience = @env_vars = @paths = @token_credential_uri = nil
 
       ##
@@ -558,7 +562,7 @@ module Google
       # @return [Hash] Updated options hash
       # @raise [ArgumentError] If both scope and target_audience are specified
       def self.update_client_options options
-        options = options.dup
+        options = options.except(*WRAPPER_ONLY_OPTIONS)
 
         # options have higher priority over constructor defaults
         options[:token_credential_uri] ||= token_credential_uri
