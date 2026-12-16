@@ -282,6 +282,56 @@ describe Google::Auth::ExternalAccount::Credentials do
         f.unlink
       end
     end
+
+    describe "option validation" do
+      let(:identity_pool_json) do
+        JSON.generate(
+          type: "external_account",
+          audience: "//iam.googleapis.com/projects/123456/locations/global/workloadIdentityPools/POOL_ID/providers/PROVIDER_ID",
+          subject_token_type: "urn:ietf:params:oauth:token-type:jwt",
+          token_url: "https://sts.googleapis.com/v1/token",
+          credential_source: {
+            file: "external_suject_token.txt"
+          }
+        )
+      end
+
+      it "does not warn for recognized options" do
+        connection = Faraday.new
+        builder = -> {}
+        expect do
+          Google::Auth::ExternalAccount::Credentials.make_creds(
+            json_key_io: StringIO.new(identity_pool_json),
+            scope: "https://www.googleapis.com/auth/cloud-platform",
+            default_connection: connection
+          )
+          Google::Auth::ExternalAccount::Credentials.make_creds(
+            json_key_io: StringIO.new(identity_pool_json),
+            connection_builder: builder
+          )
+        end.not_to output.to_stderr
+      end
+
+      it "warns when unrecognized symbol or string keys are provided" do
+        [
+          [:universe_domain, "example.com", /:universe_domain/],
+          [:universe_domain, nil, /:universe_domain/],
+          [:scopes, ["https://www.googleapis.com/auth/cloud-platform"], /:scopes/],
+          ["scope", "https://www.googleapis.com/auth/cloud-platform", /"scope"/]
+        ].each do |key, value, pattern|
+          expect do
+            Google::Auth::ExternalAccount::Credentials.make_creds(
+              :json_key_io => StringIO.new(identity_pool_json),
+              key => value
+            )
+          end.to output(/Unrecognized option\(s\) for ExternalAccount::Credentials\.make_creds: #{pattern.source}/).to_stderr
+        end
+      end
+
+      it "keeps VALID_MAKE_CREDS_OPTIONS private" do
+        expect(Google::Auth::ExternalAccount::Credentials.constants(false)).not_to include(:VALID_MAKE_CREDS_OPTIONS)
+      end
+    end
   end
 
   describe "project_id with universe_domain" do

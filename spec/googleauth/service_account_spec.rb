@@ -163,6 +163,20 @@ describe Google::Auth::ServiceAccountCredentials do
     end.to output(/Unrecognized option\(s\) for ServiceAccountCredentials\.make_creds: "scope"/).to_stderr
   end
 
+  it "warns when an unrecognized option has a nil value" do
+    expect do
+      ServiceAccountCredentials.make_creds(
+        json_key_io: StringIO.new(cred_json_text),
+        universe_domain: nil
+      )
+    end.to output(/Unrecognized option\(s\) for ServiceAccountCredentials\.make_creds: :universe_domain/).to_stderr
+  end
+
+  it "keeps VALID_MAKE_CREDS_OPTIONS accessible for backwards compatibility" do
+    expect(ServiceAccountCredentials.constants(false)).to include(:VALID_MAKE_CREDS_OPTIONS)
+    expect(ServiceAccountCredentials::VALID_MAKE_CREDS_OPTIONS).to include(:json_key_io, :scope)
+  end
+
   describe ".unescape" do
     it "returns nil when given nil" do
       expect(ServiceAccountCredentials.unescape(nil)).to be_nil

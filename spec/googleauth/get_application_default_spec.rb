@@ -106,6 +106,41 @@ describe "#get_application_default" do
       end
     end
 
+    it "does not warn when connection and default_connection are passed" do
+      Dir.mktmpdir do |dir|
+        key_path = File.join dir, "my_cert_file"
+        FileUtils.mkdir_p File.dirname(key_path)
+        File.write key_path, cred_json_text
+        ENV[@var_name] = key_path
+        conn = Faraday.new headers: { "User-Agent" => "adc-test" }
+        creds = nil
+        expect do
+          creds = Google::Auth.get_application_default @scope, connection: conn, default_connection: conn
+        end.not_to output.to_stderr
+        expect(creds.build_default_connection).to be conn
+      end
+    end
+
+    it "warns when an unrecognized option is passed" do
+      Dir.mktmpdir do |dir|
+        key_path = File.join dir, "my_cert_file"
+        FileUtils.mkdir_p File.dirname(key_path)
+        File.write key_path, cred_json_text
+        ENV[@var_name] = key_path
+        expected_class_name =
+          if cred_json[:type] == "service_account"
+            "ServiceAccountCredentials"
+          else
+            "UserRefreshCredentials"
+          end
+        expect do
+          Google::Auth.get_application_default @scope, universe_domain: "example.com"
+        end.to output(
+          /Unrecognized option\(s\) for #{expected_class_name}\.make_creds: :universe_domain/
+        ).to_stderr
+      end
+    end
+
     it "succeeds with default file without GOOGLE_APPLICATION_CREDENTIALS" do
       ENV.delete @var_name unless ENV[@var_name].nil?
       Dir.mktmpdir do |dir|
@@ -162,6 +197,25 @@ describe "#get_application_default" do
           expect(GCECredentials).to have_received(:new).with(options.merge(scope: @scope))
         end
         expect(@compute_metadata_server).to have_been_requested.once
+      end
+
+      it "passes :connection to GCECredentials.on_gce? and GCECredentials.new" do
+        conn = Faraday.new
+        gce_credentials = instance_double(GCECredentials)
+        allow(GCECredentials).to receive(:on_gce?).with(hash_including(connection: conn)).and_return(true)
+        allow(GCECredentials)
+          .to receive(:new).with(hash_including(connection: conn, default_connection: conn, scope: @scope))
+          .and_return(gce_credentials)
+
+        Dir.mktmpdir do |dir|
+          ENV.delete @var_name unless ENV[@var_name].nil?
+          ENV["HOME"] = dir
+          creds = nil
+          expect do
+            creds = Google::Auth.get_application_default @scope, connection: conn, default_connection: conn
+          end.not_to output.to_stderr
+          expect(creds).to be gce_credentials
+        end
       end
     end
 
