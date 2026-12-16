@@ -369,7 +369,7 @@ module Google
       #   * Any credentials object that supports the methods this wrapper delegates to an inner client.
       #
       #   If this parameter is an object (`Signet::OAuth2::Client` or other) it will be used as an inner client.
-      #   Otherwise the inner client will be constructed from the JSON keyfile or the contens of the hash.
+      #   Otherwise the inner client will be constructed from the JSON keyfile or the contents of the hash.
       #
       # @param [Hash] options
       #   The options for configuring this wrapper credentials object and the inner client.
@@ -383,16 +383,32 @@ module Google
       #     * `:logger` - the logger used to log credential operations such as token refresh.
       #
       #   2. **Configuring the inner client:** When the `source_creds` parameter
-      #      is a `String` or `Hash`, a new `Signet::OAuth2::Client` is created
-      #      internally. The following options are used to configure this inner client:
+      #      is a `String`, `Pathname`, or `Hash`, the inner credential client is
+      #      created via the credential class's `make_creds` method based on the
+      #      JSON `"type"` field (such as {ServiceAccountCredentials.make_creds},
+      #      {UserRefreshCredentials.make_creds}, {ExternalAccount::Credentials.make_creds},
+      #      or {ImpersonatedServiceAccountCredentials.make_creds}). The following
+      #      options are used to configure this inner client:
       #
       #     * `:scope` - the scope for the client
       #     * `:target_audience` - the target audience for the client
       #
-      #   Any other options in the `options` hash are passed directly to the
-      #   inner client constructor. This allows you to configure additional
-      #   parameters of the `Signet::OAuth2::Client`, such as connection parameters,
-      #   timeouts, etc.
+      #   Any other options in the `options` hash are forwarded to that credential
+      #   class's `make_creds` method (for example, `:enable_self_signed_jwt`,
+      #   `:token_credential_uri`, `:audience`, `:default_connection`, and
+      #   `:connection_builder` for {ServiceAccountCredentials.make_creds}).
+      #   Options not recognized by `make_creds` are ignored (and may emit a
+      #   warning). When `source_creds` is already a credential object, inner
+      #   client options in `options` are ignored.
+      #
+      #   Note that `:universe_domain` is not a supported option here. When
+      #   loading from a JSON keyfile or `Hash`, `universe_domain` is read from
+      #   the `"universe_domain"` field in the credential payload (defaulting to
+      #   `"googleapis.com"` when omitted). To specify or change `universe_domain`
+      #   programmatically, include `"universe_domain"` in the hash, construct the
+      #   underlying credential class directly with `universe_domain:`, set
+      #   `#universe_domain=`, or call {#duplicate} with `universe_domain:`
+      #   (where supported by the inner client).
       #
       # @raise [Google::Auth::InitializationError] If source_creds is nil
       # @raise [ArgumentError] If both scope and target_audience are specified
@@ -585,6 +601,7 @@ module Google
       #   most importantly (but not limited to) the following:
       #
       #     * `:scope` - the scope for the client
+      #     * `:universe_domain` - the universe domain for the client (when supported by the inner client)
       #
       # @return [Credentials]
       def duplicate options = {}
