@@ -118,6 +118,17 @@ describe Google::Auth::ExternalAccount::IdentityPoolCredentials do
         :expect_result => ExternalAccountCredential
       },
       {
+        :name => "workforce pool project with malformed audience",
+        :options => {
+          :audience => '//iam.googleapis.com/locations/global/workforcePools/POOL_ID',
+          :subject_token_type => WORKFORCE_SUBJECT_TOKEN_TYPE,
+          :token_url => TOKEN_URL,
+          :credential_source => CREDENTIAL_SOURCE_TEXT,
+          :workforce_pool_user_project => WORKFORCE_POOL_USER_PROJECT,
+        },
+        :expect_error => /workforce_pool_user_project should not be set for non-workforce pool credentials/,
+      },
+      {
         :name => "invalid options environment id",
         :options => {
           :audience => AUDIENCE,
@@ -193,6 +204,68 @@ describe Google::Auth::ExternalAccount::IdentityPoolCredentials do
         else
           expect{ExternalAccountCredential.new example[:options]}.to raise_error(example[:expect_error])
         end
+      end
+    end
+  end
+
+  describe "test is_workforce_pool?" do
+    examples = [
+      {
+        :name => "workforce pool audience",
+        :audience => WORKFORCE_AUDIENCE,
+        :expect_result => true,
+      },
+      {
+        :name => "workload identity pool audience",
+        :audience => AUDIENCE,
+        :expect_result => false,
+      },
+      {
+        :name => "nil audience",
+        :audience => nil,
+        :expect_result => false,
+      },
+      {
+        :name => "empty pool id",
+        :audience => '//iam.googleapis.com/locations/global/workforcePools//providers/PROVIDER_ID',
+        :expect_result => false,
+      },
+      {
+        :name => "missing provider",
+        :audience => '//iam.googleapis.com/locations/global/workforcePools/POOL_ID',
+        :expect_result => false,
+      },
+      {
+        :name => "missing provider id",
+        :audience => '//iam.googleapis.com/locations/global/workforcePools/POOL_ID/providers',
+        :expect_result => false,
+      },
+      {
+        :name => "empty provider id",
+        :audience => '//iam.googleapis.com/locations/global/workforcePools/POOL_ID/providers/',
+        :expect_result => false,
+      },
+      {
+        :name => "singular provider segment",
+        :audience => '//iam.googleapis.com/locations/global/workforcePools/POOL_ID/provider/PROVIDER_ID',
+        :expect_result => false,
+      },
+      {
+        :name => "empty location",
+        :audience => '//iam.googleapis.com/locations//workforcePools/POOL_ID/providers/PROVIDER_ID',
+        :expect_result => false,
+      },
+    ]
+
+    examples.each do |example|
+      it example[:name] do
+        credentials = ExternalAccountCredential.new({
+          :audience => example[:audience],
+          :subject_token_type => SUBJECT_TOKEN_TYPE,
+          :token_url => TOKEN_URL,
+          :credential_source => CREDENTIAL_SOURCE_TEXT,
+        })
+        expect(credentials.is_workforce_pool?).to eq(example[:expect_result])
       end
     end
   end

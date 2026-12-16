@@ -88,7 +88,7 @@ module Google
         #     true if the credentials represent a workforce pool.
         #     false if they represent a workload.
         def is_workforce_pool?
-          %r{/iam\.googleapis\.com/locations/[^/]+/workforcePools/}.match?(@audience || "")
+          %r{/iam\.googleapis\.com/locations/[^/]+/workforcePools/[^/]+/providers/[^/]+}.match?(@audience || "")
         end
 
         # For external account credentials, the principal is
