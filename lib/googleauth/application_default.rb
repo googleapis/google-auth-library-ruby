@@ -53,9 +53,10 @@ module Google
     #       metadata credentials are available.
     # @raise [Google::Auth::InitializationError] If the credentials cannot be found
     def get_application_default scope = nil, options = {}
-      creds = DefaultCredentials.from_env(scope, options) ||
-              DefaultCredentials.from_well_known_path(scope, options) ||
-              DefaultCredentials.from_system_default_path(scope, options)
+      default_creds_options = options.is_a?(Hash) ? options.except(:connection) : options
+      creds = DefaultCredentials.from_env(scope, default_creds_options) ||
+              DefaultCredentials.from_well_known_path(scope, default_creds_options) ||
+              DefaultCredentials.from_system_default_path(scope, default_creds_options)
       return creds unless creds.nil?
       raise InitializationError, NOT_FOUND_ERROR unless GCECredentials.on_gce? options
       GCECredentials.new options.merge(scope: scope)
