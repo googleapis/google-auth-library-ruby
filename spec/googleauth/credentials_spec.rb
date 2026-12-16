@@ -899,13 +899,13 @@ describe Google::Auth::Credentials, :private do
           name: "external_account",
           hash_method: :external_account_hash,
           client_class: Google::Auth::ExternalAccount::IdentityPoolCredentials,
-          dup_universe_domain: "example.com"
+          dup_universe_domain: nil
         },
         {
           name: "impersonated_service_account",
           hash_method: :impersonated_sa_hash,
           client_class: Google::Auth::ImpersonatedServiceAccountCredentials,
-          dup_universe_domain: "example.com"
+          dup_universe_domain: nil
         }
       ].each do |entry|
         context "for #{entry[:name]}" do
@@ -958,10 +958,13 @@ describe Google::Auth::Credentials, :private do
 
             raw_client = Google::Auth::Credentials.new(cred_hash).client
             expect do
-              wrapped = Google::Auth::Credentials.new raw_client, scope: scope, universe_domain: "example.com"
+              wrapped = Google::Auth::Credentials.new raw_client, scope: scope
               expect(wrapped.client).to equal(raw_client)
-              dup_creds = wrapped.duplicate scope: scope, universe_domain: entry[:dup_universe_domain]
+              dup_opts = { scope: scope }
+              dup_opts[:universe_domain] = entry[:dup_universe_domain] if entry[:dup_universe_domain]
+              dup_creds = wrapped.duplicate dup_opts
               expect(dup_creds.client).to be_a(entry[:client_class])
+              expect(dup_creds.universe_domain).to eq(entry[:dup_universe_domain]) if entry[:dup_universe_domain]
             end.not_to output.to_stderr
           end
         end
