@@ -760,6 +760,54 @@ describe Google::Auth::ImpersonatedServiceAccountCredentials do
       stubs.verify_stubbed_calls
     end
 
+    it "calls :connection_builder for each request" do
+      stubs = Faraday::Adapter::Test::Stubs.new
+      stubs.post("https://oauth2.googleapis.com/token") do
+        [200, { "Content-Type" => "application/json" },
+         JSON.generate(access_token: "source-token", token_type: "Bearer", expires_in: 3600)]
+      end
+      stubs.post(impersonation_url) do
+        [200, { "Content-Type" => "application/json" },
+         JSON.generate(accessToken: "impersonated-token", expireTime: (Time.now + 3600).utc.iso8601)]
+      end
+      builds = 0
+      builder = lambda do
+        builds += 1
+        Faraday.new { |f| f.adapter :test, stubs }
+      end
+      creds = make_creds connection_builder: builder
+
+      creds.send :fetch_access_token!
+      creds.send :fetch_access_token!
+
+      # One source token request, whose token is reused, and two
+      # impersonation requests
+      expect(builds).to eq(3)
+      stubs.verify_stubbed_calls
+    end
+
+    it "does not change source credentials passed to new" do
+      source = Google::Auth::UserRefreshCredentials.new(
+        client_id: "client_id", client_secret: "client_secret", refresh_token: "refresh_token"
+      )
+      creds = Google::Auth::ImpersonatedServiceAccountCredentials.new(
+        source_credentials: source,
+        impersonation_url: impersonation_url,
+        scope: ["https://www.googleapis.com/auth/cloud-platform"]
+      )
+
+      creds.configure_connection default_connection: connection
+
+      expect(creds.send(:connection)).to be(connection)
+      expect(source.build_default_connection).to be_nil
+    end
+
+    it "applies connection options passed to duplicate" do
+      creds = make_creds.duplicate default_connection: connection
+
+      expect(creds.send(:connection)).to be(connection)
+    end
+
     it "receives the connection through application default credentials" do
       key_file = Tempfile.new ["impersonated", ".json"]
       key_file.write JSON.generate(impersonated_json)

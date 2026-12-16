@@ -148,8 +148,9 @@ module Google
 
         source_credentials_info = merge_universe_domain impersonated_json, source_credentials_info
 
+        source_json_key_io = StringIO.new JSON.generate(source_credentials_info)
         source_credentials = DefaultCredentials.make_creds(
-          json_key_io: StringIO.new(JSON.generate(source_credentials_info))
+          options.slice(:default_connection, :connection_builder).merge(json_key_io: source_json_key_io)
         )
 
         impersonation_url = impersonated_json["service_account_impersonation_url"]
@@ -283,7 +284,7 @@ module Google
           scope: @scope
         }.merge(options)
 
-        self.class.new options
+        self.class.new(options).configure_connection(options)
       end
 
       # The principal behind the credentials. This class allows custom source credentials type
@@ -300,21 +301,22 @@ module Google
         end
       end
 
-      # Sets the connection for token requests: the impersonation request, and
-      # the source credentials' token requests when they support it.
+      # Sets the connection for the impersonation request. The source
+      # credentials keep their own connection; when built from JSON, as with
+      # application default credentials, they get the same options.
       #
       # @param options [Hash] Connection options
       # @option options [Proc] :connection_builder A `Proc` that returns a
-      #   connection. Takes precedence over `:default_connection`.
+      #   connection. It is called for each request, and takes precedence
+      #   over `:default_connection`.
       # @option options [Faraday::Connection] :default_connection The
       #   connection to use
       # @return [self]
       def configure_connection options
-        connection = options[:connection_builder]&.call || options[:default_connection]
-        return self unless connection
+        return self unless options[:connection_builder] || options[:default_connection]
 
-        self.default_connection = connection
-        @source_credentials.configure_connection options if @source_credentials.respond_to? :configure_connection
+        self.connection_builder = options[:connection_builder]
+        self.default_connection = options[:default_connection]
         self
       end
 

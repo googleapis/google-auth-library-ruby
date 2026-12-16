@@ -608,6 +608,26 @@ describe Google::Auth::ExternalAccount::Credentials do
       stubs.verify_stubbed_calls
     end
 
+    it "calls :connection_builder for each request" do
+      stubs = Faraday::Adapter::Test::Stubs.new
+      stubs.post("https://sts.googleapis.com/v1/token") do
+        [200, { "Content-Type" => "application/json" },
+         JSON.generate(access_token: "exchanged-token", expires_in: 3600)]
+      end
+      builds = 0
+      builder = lambda do
+        builds += 1
+        Faraday.new { |f| f.adapter :test, stubs }
+      end
+      creds = make_creds identity_pool_json, connection_builder: builder
+
+      creds.fetch_access_token!
+      creds.fetch_access_token!
+
+      expect(builds).to eq(2)
+      stubs.verify_stubbed_calls
+    end
+
     it "receives the connection through application default credentials" do
       key_file = Tempfile.new ["external-account", ".json"]
       key_file.write JSON.generate(identity_pool_json)
