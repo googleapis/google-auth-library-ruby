@@ -40,6 +40,10 @@ module Google
       extend CredentialsLoader
       extend JsonKeyReader
 
+      # @private
+      VALID_MAKE_CREDS_OPTIONS = [:json_key_io, :scope].freeze
+      private_constant :VALID_MAKE_CREDS_OPTIONS
+
       attr_reader :project_id
       attr_reader :quota_project_id
       attr_accessor :universe_domain
@@ -50,6 +54,9 @@ module Google
       # @param json_key_io [IO] An IO object containing the JSON key
       # @param scope [string|array|nil] the scope(s) to access
       def self.make_creds options = {}
+        CredentialsLoader.warn_if_unrecognized_options(
+          options, VALID_MAKE_CREDS_OPTIONS, "ServiceAccountJwtHeaderCredentials"
+        )
         json_key_io, scope = options.values_at :json_key_io, :scope
         new json_key_io: json_key_io, scope: scope
       end

@@ -79,6 +79,10 @@ module Google
       # The default target audience ID to be used when none is provided during initialization.
       AUDIENCE = "https://oauth2.googleapis.com/token".freeze
 
+      # @private
+      WRAPPER_ONLY_OPTIONS = [:project_id, :project, :quota_project_id, :logger].freeze
+      private_constant :WRAPPER_ONLY_OPTIONS
+
       @audience = @scope = @target_audience = @env_vars = @paths = @token_credential_uri = nil
 
       ##
@@ -369,7 +373,7 @@ module Google
       #   * Any credentials object that supports the methods this wrapper delegates to an inner client.
       #
       #   If this parameter is an object (`Signet::OAuth2::Client` or other) it will be used as an inner client.
-      #   Otherwise the inner client will be constructed from the JSON keyfile or the contens of the hash.
+      #   Otherwise the inner client will be constructed from the JSON keyfile or the contents of the hash.
       #
       # @param [Hash] options
       #   The options for configuring this wrapper credentials object and the inner client.
@@ -383,16 +387,45 @@ module Google
       #     * `:logger` - the logger used to log credential operations such as token refresh.
       #
       #   2. **Configuring the inner client:** When the `source_creds` parameter
-      #      is a `String` or `Hash`, a new `Signet::OAuth2::Client` is created
-      #      internally. The following options are used to configure this inner client:
+      #      is a `String`, `Pathname`, or `Hash`, the inner credential client is
+      #      created via the credential class's `make_creds` method based on the
+      #      JSON `"type"` field (such as {ServiceAccountCredentials.make_creds},
+      #      {UserRefreshCredentials.make_creds}, {ExternalAccount::Credentials.make_creds},
+      #      or {ImpersonatedServiceAccountCredentials.make_creds}). The following
+      #      options are used to configure this inner client:
       #
       #     * `:scope` - the scope for the client
       #     * `:target_audience` - the target audience for the client
       #
-      #   Any other options in the `options` hash are passed directly to the
-      #   inner client constructor. This allows you to configure additional
-      #   parameters of the `Signet::OAuth2::Client`, such as connection parameters,
-      #   timeouts, etc.
+      #   Any other options in the `options` hash are forwarded to that credential
+      #   class's `make_creds` method when applicable to that credential type (for
+      #   example, `:enable_self_signed_jwt`, `:token_credential_uri`, `:audience`,
+      #   `:default_connection`, and `:connection_builder` for
+      #   {ServiceAccountCredentials.make_creds}). Options not recognized by
+      #   `make_creds` are ignored (and may emit a warning). When `source_creds`
+      #   is already a credential object, inner client options in `options` are
+      #   ignored.
+      #
+      #   Note that `:universe_domain` is not a supported option here. When
+      #   loading from a JSON keyfile or `Hash`, `universe_domain` is read from
+      #   the `"universe_domain"` field in the credential payload (defaulting to
+      #   `"googleapis.com"` when omitted). To specify or change `universe_domain`
+      #   programmatically, include `"universe_domain"` in the JSON/hash payload
+      #   or construct the underlying credential class directly. Support for
+      #   changing `universe_domain` after creation varies by inner client type:
+      #
+      #     * {ServiceAccountCredentials}, {ServiceAccountJwtHeaderCredentials},
+      #       {APIKeyCredentials}, and {BearerTokenCredentials} support
+      #       `#universe_domain=` and `#duplicate(universe_domain:)`.
+      #     * {ExternalAccount} credentials support `#universe_domain=` (they do
+      #       not implement `#duplicate`).
+      #     * {GCECredentials}: pass `universe_domain:` to `GCECredentials.new`
+      #       so token refreshes do not overwrite it.
+      #     * {ImpersonatedServiceAccountCredentials} derives `universe_domain`
+      #       from its source credentials (`#universe_domain=` is not defined and
+      #       `#duplicate` ignores `:universe_domain`).
+      #     * {UserRefreshCredentials} only supports `"googleapis.com"`
+      #       (non-default values raise {InitializationError}).
       #
       # @raise [Google::Auth::InitializationError] If source_creds is nil
       # @raise [ArgumentError] If both scope and target_audience are specified
@@ -491,29 +524,28 @@ module Google
         auth_opts = {
           token_credential_uri:   options[:token_credential_uri] || token_credential_uri,
           audience:               options[:audience] || audience,
-          target_audience:        options[:target_audience] || target_audience,
           enable_self_signed_jwt: options[:enable_self_signed_jwt] && options[:scope].nil?
         }
+        resolved_target_audience = options[:target_audience] || target_audience
+        auth_opts[:target_audience] = resolved_target_audience unless resolved_target_audience.nil?
         client = Google::Auth.get_application_default scope, auth_opts
         new client, options
       end
 
       # @private Read credentials from a JSON stream.
       def self.from_io io, options
+        # Determine the class, which consumes the IO stream
+        json_key, clz = Google::Auth::DefaultCredentials.determine_creds_class io
+
         creds_input = {
-          json_key_io:            io,
+          json_key_io:            StringIO.new(JSON.generate(json_key)),
           scope:                  options[:scope] || scope,
           target_audience:        options[:target_audience] || target_audience,
           enable_self_signed_jwt: options[:enable_self_signed_jwt] && options[:scope].nil?,
           token_credential_uri:   options[:token_credential_uri] || token_credential_uri,
           audience:               options[:audience] || audience
         }
-
-        # Determine the class, which consumes the IO stream
-        json_key, clz = Google::Auth::DefaultCredentials.determine_creds_class creds_input[:json_key_io]
-
-        # Re-serialize the parsed JSON and replace the IO stream in creds_input
-        creds_input[:json_key_io] = StringIO.new JSON.generate(json_key)
+        creds_input = Google::Auth::DefaultCredentials.filter_options_for_creds_class creds_input, clz
 
         client = clz.make_creds creds_input
         options = options.select { |k, _v| k == :logger }
@@ -523,11 +555,11 @@ module Google
       # @private
       # Initializes the Signet client.
       def self.init_client hash, options = {}
-        options = update_client_options options
         io = StringIO.new JSON.generate hash
 
         # Determine the class, which consumes the IO stream
         json_key, clz = Google::Auth::DefaultCredentials.determine_creds_class io
+        options = update_client_options options, clz
 
         # Re-serialize the parsed JSON and create a new IO stream.
         new_io = StringIO.new JSON.generate(json_key)
@@ -539,23 +571,26 @@ module Google
       # Updates client options with defaults from the credential class
       #
       # @param [Hash] options Options to update
+      # @param [Class] clz Target credential class
       # @return [Hash] Updated options hash
       # @raise [ArgumentError] If both scope and target_audience are specified
-      def self.update_client_options options
-        options = options.dup
+      def self.update_client_options options, clz = ServiceAccountCredentials
+        options = options.except(*WRAPPER_ONLY_OPTIONS)
 
-        # options have higher priority over constructor defaults
-        options[:token_credential_uri] ||= token_credential_uri
-        options[:audience] ||= audience
-        options[:scope] ||= scope
-        options[:target_audience] ||= target_audience
+        if clz == ServiceAccountCredentials
+          # options have higher priority over constructor defaults
+          options[:token_credential_uri] ||= token_credential_uri
+          options[:audience] ||= audience
+        end
+        options[:scope] ||= scope unless scope.nil?
+        options[:target_audience] ||= target_audience unless target_audience.nil?
 
         if !Array(options[:scope]).empty? && options[:target_audience]
           raise ArgumentError, "Cannot specify both scope and target_audience"
         end
         options.delete :scope unless options[:target_audience].nil?
 
-        options
+        Google::Auth::DefaultCredentials.filter_options_for_creds_class options, clz
       end
 
       private_class_method :from_env_vars,
@@ -585,6 +620,14 @@ module Google
       #   most importantly (but not limited to) the following:
       #
       #     * `:scope` - the scope for the client
+      #     * `:universe_domain` - the universe domain for the client (supported by
+      #       {ServiceAccountCredentials}, {ServiceAccountJwtHeaderCredentials},
+      #       {APIKeyCredentials}, and {BearerTokenCredentials}; for {GCECredentials},
+      #       pass `universe_domain:` to `GCECredentials.new` instead so token
+      #       refreshes do not overwrite it; {UserRefreshCredentials} raises
+      #       {InitializationError} for non-default values;
+      #       {ImpersonatedServiceAccountCredentials} ignores it; {ExternalAccount}
+      #       credentials do not implement `#duplicate`)
       #
       # @return [Credentials]
       def duplicate options = {}

@@ -32,6 +32,10 @@ module Google
     class DefaultCredentials
       extend CredentialsLoader
 
+      # @private
+      SERVICE_ACCOUNT_ONLY_OPTIONS = [:token_credential_uri, :audience, :enable_self_signed_jwt].freeze
+      private_constant :SERVICE_ACCOUNT_ONLY_OPTIONS
+
       ##
       # Override CredentialsLoader#make_creds to use the class determined by
       # loading the json.
@@ -80,12 +84,27 @@ module Google
       def self.make_creds options = {}
         json_key_io = options[:json_key_io]
         json_key, clz = determine_creds_class json_key_io
+        filtered_options = filter_options_for_creds_class options, clz
         if json_key
           io = StringIO.new JSON.generate(json_key)
-          clz.make_creds options.merge(json_key_io: io)
+          clz.make_creds filtered_options.merge(json_key_io: io)
         else
-          clz.make_creds options
+          clz.make_creds filtered_options
         end
+      end
+
+      # @private
+      # Filters out service-account-only options when constructing non-service-account credentials.
+      #
+      # @param options [Hash, Object] Options passed to credential construction.
+      # @param clz [Class] Target credential class.
+      # @return [Hash, Object] Filtered options hash (or original value if non-Hash or ServiceAccountCredentials).
+      def self.filter_options_for_creds_class options, clz
+        return options if !options.is_a?(Hash) || clz == ServiceAccountCredentials
+
+        filtered = options.except(*SERVICE_ACCOUNT_ONLY_OPTIONS)
+        filtered.delete :target_audience if filtered.key?(:target_audience) && filtered[:target_audience].nil?
+        filtered
       end
 
       # Reads the input json and determines which creds class to use.

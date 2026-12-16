@@ -102,6 +102,45 @@ describe Google::Auth::UserRefreshCredentials do
     )
   end
 
+  describe ".make_creds option validation" do
+    it "does not warn for recognized options" do
+      connection = Faraday.new
+      builder = -> {}
+      expect do
+        UserRefreshCredentials.make_creds(
+          json_key_io: StringIO.new(cred_json_text),
+          scope: "https://www.googleapis.com/auth/userinfo.profile",
+          default_connection: connection
+        )
+        UserRefreshCredentials.make_creds(
+          json_key_io: StringIO.new(cred_json_text),
+          connection_builder: builder
+        )
+      end.not_to output.to_stderr
+    end
+
+    it "warns when unrecognized symbol or string keys are provided" do
+      [
+        [:scopes, ["https://www.googleapis.com/auth/userinfo.profile"], /:scopes/],
+        ["scope", ["https://www.googleapis.com/auth/userinfo.profile"], /"scope"/],
+        [:universe_domain, "example.com", /:universe_domain/],
+        [:universe_domain, nil, /:universe_domain/],
+        [:token_credential_uri, "https://example.com/token", /:token_credential_uri/]
+      ].each do |key, value, pattern|
+        expect do
+          UserRefreshCredentials.make_creds(
+            :json_key_io => StringIO.new(cred_json_text),
+            key => value
+          )
+        end.to output(/Ignoring unrecognized option\(s\) for UserRefreshCredentials: #{pattern.source}/).to_stderr
+      end
+    end
+
+    it "keeps VALID_MAKE_CREDS_OPTIONS private" do
+      expect(UserRefreshCredentials.constants(false)).not_to include(:VALID_MAKE_CREDS_OPTIONS)
+    end
+  end
+
   describe "#from_env" do
     before :example do
       @var_name = ENV_VAR

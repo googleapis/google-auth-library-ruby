@@ -39,6 +39,11 @@ module Google
         # @type [::String] The type name for this credential.
         CREDENTIAL_TYPE_NAME = "external_account".freeze
 
+        # @private
+        # TODO: Honor :default_connection and :connection_builder (see #621).
+        VALID_MAKE_CREDS_OPTIONS = [:json_key_io, :scope, :default_connection, :connection_builder].freeze
+        private_constant :VALID_MAKE_CREDS_OPTIONS
+
         # Create a ExternalAccount::Credentials
         #
         # @note Warning:
@@ -60,6 +65,9 @@ module Google
         # @raise [Google::Auth::InitializationError] If the json file is missing, lacks required fields,
         #   or does not contain a supported credential source
         def self.make_creds options = {}
+          CredentialsLoader.warn_if_unrecognized_options(
+            options, VALID_MAKE_CREDS_OPTIONS, "ExternalAccount::Credentials"
+          )
           json_key_io, scope = options.values_at :json_key_io, :scope
 
           raise InitializationError, "A json file is required for external account credentials." unless json_key_io

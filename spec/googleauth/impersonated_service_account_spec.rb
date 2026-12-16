@@ -13,6 +13,8 @@
 # limitations under the License.
 
 require "googleauth/impersonated_service_account"
+require "open3"
+require "rbconfig"
 require_relative "../spec_helper"
 
 describe Google::Auth::ImpersonatedServiceAccountCredentials do
@@ -292,6 +294,59 @@ describe Google::Auth::ImpersonatedServiceAccountCredentials do
         expect(creds.source_credentials.universe_domain).to eq("myuniverse.com")
       end
     end
+
+    context "option validation" do
+      let(:source_credentials_json) { authorized_user_json }
+
+      it "does not warn for recognized JSON options" do
+        connection = Faraday.new
+        builder = -> {}
+        expect do
+          Google::Auth::ImpersonatedServiceAccountCredentials.make_creds(
+            json_key_io: StringIO.new(JSON.generate(impersonated_json)),
+            scope: ["scope2"],
+            default_connection: connection
+          )
+          Google::Auth::ImpersonatedServiceAccountCredentials.make_creds(
+            json_key_io: StringIO.new(JSON.generate(impersonated_json)),
+            connection_builder: builder
+          )
+        end.not_to output.to_stderr
+      end
+
+      it "warns for unrecognized JSON options" do
+        [
+          [:impersonation_url, impersonation_url, /:impersonation_url/],
+          [:universe_domain, "example.com", /:universe_domain/],
+          [:universe_domain, nil, /:universe_domain/],
+          ["scope", ["scope2"], /"scope"/]
+        ].each do |key, value, pattern|
+          expect do
+            Google::Auth::ImpersonatedServiceAccountCredentials.make_creds(
+              :json_key_io => StringIO.new(JSON.generate(impersonated_json)),
+              key => value
+            )
+          end.to output(
+            /Ignoring unrecognized option\(s\) for ImpersonatedServiceAccountCredentials: #{pattern.source}/
+          ).to_stderr
+        end
+      end
+
+      it "raises InitializationError without warning when json_key_io is combined with base_credentials or source_credentials" do
+        [
+          { base_credentials: double("BaseCredentials") },
+          { source_credentials: double("SourceCredentials") }
+        ].each do |conflict_opt|
+          expect do
+            expect do
+              Google::Auth::ImpersonatedServiceAccountCredentials.make_creds(
+                conflict_opt.merge(json_key_io: StringIO.new(JSON.generate(impersonated_json)))
+              )
+            end.to raise_error(Google::Auth::InitializationError)
+          end.not_to output.to_stderr
+        end
+      end
+    end
   end
  
   let(:impersonation_url) {"https://iamcredentials.example.com/v1/projects/-/serviceAccounts/test:generateAccessToken"}
@@ -384,6 +439,75 @@ describe Google::Auth::ImpersonatedServiceAccountCredentials do
         scope: ["scope1", "scope2"]
       })
       expect(creds.base_credentials).to eq(@base_creds)
+    end
+  end
+
+  describe ".make_creds option validation (non-JSON)" do
+    it "does not warn for recognized non-JSON options including nil json_key_io" do
+      expect do
+        Google::Auth::ImpersonatedServiceAccountCredentials.make_creds(
+          json_key_io: nil,
+          base_credentials: @base_creds,
+          impersonation_url: impersonation_url,
+          scope: ["scope1"]
+        )
+        Google::Auth::ImpersonatedServiceAccountCredentials.make_creds(
+          source_credentials: @source_creds,
+          impersonation_url: impersonation_url,
+          scope: ["scope1"]
+        )
+      end.not_to output.to_stderr
+    end
+
+    it "warns for unrecognized non-JSON options" do
+      connection = Faraday.new
+      [
+        [:universe_domain, "example.com", /:universe_domain/],
+        [:universe_domain, nil, /:universe_domain/],
+        [:default_connection, connection, /:default_connection/],
+        ["scope", ["scope1"], /"scope"/]
+      ].each do |key, value, pattern|
+        expect do
+          Google::Auth::ImpersonatedServiceAccountCredentials.make_creds(
+            :base_credentials => @base_creds,
+            :impersonation_url => impersonation_url,
+            :scope => ["scope1"],
+            key => value
+          )
+        end.to output(
+          /Ignoring unrecognized option\(s\) for ImpersonatedServiceAccountCredentials: #{pattern.source}/
+        ).to_stderr
+      end
+    end
+
+    it "keeps option allowlist constants private" do
+      expect(described_class.constants(false)).not_to include(
+        :VALID_MAKE_CREDS_OPTIONS,
+        :VALID_JSON_MAKE_CREDS_OPTIONS
+      )
+    end
+
+    it "loads and validates options when required standalone" do
+      lib_dir = File.expand_path "../../lib", __dir__
+      script = <<~RUBY
+        Google::Auth::ImpersonatedServiceAccountCredentials.make_creds(
+          impersonation_url: "https://iamcredentials.example.com/v1/projects/-/serviceAccounts/test:generateAccessToken",
+          source_credentials: Object.new,
+          scope: ["scope1"],
+          universe_domain: "example.com"
+        )
+      RUBY
+      _stdout, stderr, status = Open3.capture3(
+        RbConfig.ruby,
+        "-I#{lib_dir}",
+        "-rgoogleauth/impersonated_service_account",
+        "-e",
+        script
+      )
+      expect(status.success?).to be(true), "Standalone require failed: #{stderr}"
+      expect(stderr).to include(
+        "Ignoring unrecognized option(s) for ImpersonatedServiceAccountCredentials: :universe_domain"
+      )
     end
   end
 

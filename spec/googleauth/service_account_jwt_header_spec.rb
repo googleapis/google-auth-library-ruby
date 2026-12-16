@@ -60,6 +60,40 @@ describe Google::Auth::ServiceAccountJwtHeaderCredentials do
 
   it_behaves_like "jwt header auth"
 
+  describe ".make_creds option validation" do
+    it "does not warn for recognized options" do
+      expect do
+        clz.make_creds(
+          json_key_io: StringIO.new(cred_json_text),
+          scope: "https://www.googleapis.com/auth/userinfo.profile"
+        )
+      end.not_to output.to_stderr
+    end
+
+    it "warns when unrecognized symbol or string keys are provided" do
+      connection = Faraday.new
+      [
+        [:universe_domain, "example.com", /:universe_domain/],
+        [:universe_domain, nil, /:universe_domain/],
+        [:default_connection, connection, /:default_connection/],
+        ["scope", "https://www.googleapis.com/auth/userinfo.profile", /"scope"/]
+      ].each do |key, value, pattern|
+        expect do
+          clz.make_creds(
+            :json_key_io => StringIO.new(cred_json_text),
+            key => value
+          )
+        end.to output(
+          /Ignoring unrecognized option\(s\) for ServiceAccountJwtHeaderCredentials: #{pattern.source}/
+        ).to_stderr
+      end
+    end
+
+    it "keeps VALID_MAKE_CREDS_OPTIONS private" do
+      expect(clz.constants(false)).not_to include(:VALID_MAKE_CREDS_OPTIONS)
+    end
+  end
+
   describe "#from_env" do
     before :example do
       @var_name = ENV_VAR

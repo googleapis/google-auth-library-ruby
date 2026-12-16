@@ -14,6 +14,7 @@
 
 require "json"
 require "googleauth/base_client"
+require "googleauth/credentials_loader"
 require "googleauth/errors"
 require "googleauth/helpers/connection"
 
@@ -35,6 +36,16 @@ module Google
 
       # @private
       IAM_SCOPE = ["https://www.googleapis.com/auth/iam".freeze].freeze
+
+      # @private
+      VALID_MAKE_CREDS_OPTIONS = [
+        :json_key_io, :base_credentials, :source_credentials, :impersonation_url, :scope
+      ].freeze
+
+      # @private
+      # TODO: Honor :default_connection and :connection_builder (see #621).
+      VALID_JSON_MAKE_CREDS_OPTIONS = [:json_key_io, :scope, :default_connection, :connection_builder].freeze
+      private_constant :VALID_MAKE_CREDS_OPTIONS, :VALID_JSON_MAKE_CREDS_OPTIONS
 
       # BaseClient most importantly implements the `:updater_proc` getter,
       # that returns a reference to an `apply!` method that updates
@@ -102,9 +113,17 @@ module Google
       #
       # @return [Google::Auth::ImpersonatedServiceAccountCredentials]
       def self.make_creds options = {}
-        if options[:json_key_io]
+        if options.is_a?(Hash) && options[:json_key_io]
+          unless options[:base_credentials] || options[:source_credentials]
+            CredentialsLoader.warn_if_unrecognized_options(
+              options, VALID_JSON_MAKE_CREDS_OPTIONS, "ImpersonatedServiceAccountCredentials"
+            )
+          end
           make_creds_from_json options
         else
+          CredentialsLoader.warn_if_unrecognized_options(
+            options, VALID_MAKE_CREDS_OPTIONS, "ImpersonatedServiceAccountCredentials"
+          )
           new options
         end
       end

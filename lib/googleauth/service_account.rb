@@ -85,7 +85,7 @@ module Google
       #   if required credential fields (private_key or client_email) are missing,
       #   or if target_audience is specified for a non-default universe domain
       def self.make_creds options = {}
-        validate_make_creds_options options
+        CredentialsLoader.warn_if_unrecognized_options options, VALID_MAKE_CREDS_OPTIONS, "ServiceAccountCredentials"
 
         json_key_io, scope, enable_self_signed_jwt, target_audience, audience, token_credential_uri =
           options.values_at :json_key_io, :scope, :enable_self_signed_jwt, :target_audience,
@@ -369,20 +369,7 @@ module Google
         [private_key, client_email, project_id, nil, nil]
       end
 
-      # @private
-      # Validates options passed to make_creds and emits a warning for unrecognized keys.
-      #
-      # @param options [Hash] The options hash to validate.
-      def self.validate_make_creds_options options
-        return unless options.is_a? Hash
-
-        unknown_keys = options.keys - VALID_MAKE_CREDS_OPTIONS
-        return if unknown_keys.empty?
-
-        warn "Unrecognized option(s) for ServiceAccountCredentials.make_creds: #{unknown_keys.map(&:inspect).join ', '}"
-      end
-
-      private_class_method :load_credentials, :creds_from_env, :validate_make_creds_options
+      private_class_method :load_credentials, :creds_from_env
     end
   end
 end

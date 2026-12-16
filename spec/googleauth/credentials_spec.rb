@@ -762,4 +762,293 @@ describe Google::Auth::Credentials, :private do
       end
     end
   end
+
+  describe "option filtering and unrecognized option warnings" do
+    let(:authorized_user_hash) do
+      {
+        "type"          => "authorized_user",
+        "client_id"     => "client123",
+        "client_secret" => "privatekey",
+        "refresh_token" => "refreshtoken"
+      }
+    end
+    let(:external_account_hash) do
+      {
+        "type"               => "external_account",
+        "audience"           => "//iam.googleapis.com/projects/123456/locations/global/workloadIdentityPools/POOL_ID/providers/PROVIDER_ID",
+        "subject_token_type" => "urn:ietf:params:oauth:token-type:jwt",
+        "token_url"          => "https://sts.googleapis.com/v1/token",
+        "credential_source"  => { "file" => "external_subject_token.txt" }
+      }
+    end
+    let(:impersonated_sa_hash) do
+      {
+        "type"                              => "impersonated_service_account",
+        "service_account_impersonation_url" => "https://iamcredentials.googleapis.com/v1/projects/-/serviceAccounts/test:generateAccessToken",
+        "scopes"                            => ["https://www.googleapis.com/auth/cloud-platform"],
+        "source_credentials"                => authorized_user_hash
+      }
+    end
+
+    describe "wrapper-only options and ServiceAccount defaults" do
+      it "preserves token_credential_uri and audience defaults for Service Account credentials without warning" do
+        creds = nil
+        expect do
+          creds = Google::Auth::Credentials.new default_keyfile_hash
+        end.not_to output.to_stderr
+
+        expect(creds.client.token_credential_uri.to_s).to eq("https://oauth2.googleapis.com/token")
+        expect(creds.client.audience).to eq("https://oauth2.googleapis.com/token")
+      end
+
+      it "does not warn for symbol or string wrapper-only options with a Service Account hash" do
+        my_logger = Logger.new IO::NULL
+
+        [
+          {
+            logger:           my_logger,
+            project_id:       "custom-project",
+            project:          "fallback-project",
+            quota_project_id: "custom-quota-project"
+          },
+          {
+            "logger"           => my_logger,
+            "project_id"       => "custom-project",
+            "project"          => "fallback-project",
+            "quota_project_id" => "custom-quota-project"
+          }
+        ].each do |wrapper_opts|
+          creds = nil
+          expect do
+            creds = Google::Auth::Credentials.new default_keyfile_hash, wrapper_opts
+          end.not_to output.to_stderr
+
+          expect(creds.logger).to equal(my_logger)
+          expect(creds.project_id).to eq("custom-project")
+          expect(creds.quota_project_id).to eq("custom-quota-project")
+          expect(creds.client.token_credential_uri.to_s).to eq("https://oauth2.googleapis.com/token")
+          expect(creds.client.audience).to eq("https://oauth2.googleapis.com/token")
+        end
+      end
+
+      it "does not warn for wrapper-only options with a Service Account keyfile path" do
+        my_logger = Logger.new IO::NULL
+
+        Dir.mktmpdir do |dir|
+          keyfile = File.join dir, "sa.json"
+          File.write keyfile, default_keyfile_content
+          creds = nil
+          expect do
+            creds = Google::Auth::Credentials.new(
+              keyfile,
+              logger:           my_logger,
+              project:          "project-via-alias",
+              quota_project_id: "quota-via-opt"
+            )
+          end.not_to output.to_stderr
+
+          expect(creds.logger).to equal(my_logger)
+          expect(creds.project_id).to eq("project-via-alias")
+          expect(creds.quota_project_id).to eq("quota-via-opt")
+        end
+      end
+    end
+
+    describe "zero-warning matrix across all credential types" do
+      let(:env_vars_to_restore) do
+        %w[
+          TEST_CRED_TYPE_JSON_VAR
+          GOOGLE_APPLICATION_CREDENTIALS
+          GOOGLE_ACCOUNT_TYPE
+          GOOGLE_PRIVATE_KEY
+          GOOGLE_CLIENT_EMAIL
+          GOOGLE_CLIENT_ID
+          GOOGLE_CLIENT_SECRET
+          GOOGLE_REFRESH_TOKEN
+        ]
+      end
+
+      before :example do
+        @saved_env = env_vars_to_restore.each_with_object({}) { |k, h| h[k] = ENV[k] }
+        stub_request(:get, "https://cloudresourcemanager.googleapis.com/v1/projects/123456")
+          .to_return(status: 200, body: JSON.generate(projectId: "my-project-id"))
+      end
+
+      after :example do
+        @saved_env.each { |k, v| ENV[k] = v }
+      end
+
+      class TestMatrixCredentials < Google::Auth::Credentials
+        JSON_ENV_VARS = ["TEST_CRED_TYPE_JSON_VAR"].freeze
+      end
+
+      [
+        {
+          name: "service_account",
+          hash_method: :default_keyfile_hash,
+          client_class: Google::Auth::ServiceAccountCredentials,
+          dup_universe_domain: "example.com"
+        },
+        {
+          name: "authorized_user",
+          hash_method: :authorized_user_hash,
+          client_class: Google::Auth::UserRefreshCredentials,
+          dup_universe_domain: "googleapis.com"
+        },
+        {
+          name: "external_account",
+          hash_method: :external_account_hash,
+          client_class: Google::Auth::ExternalAccount::IdentityPoolCredentials,
+          dup_universe_domain: nil
+        },
+        {
+          name: "impersonated_service_account",
+          hash_method: :impersonated_sa_hash,
+          client_class: Google::Auth::ImpersonatedServiceAccountCredentials,
+          dup_universe_domain: nil
+        }
+      ].each do |entry|
+        context "for #{entry[:name]}" do
+          let(:cred_hash) { send entry[:hash_method] }
+          let(:cred_json) { JSON.generate cred_hash }
+
+          it "emits no warning across Credentials.new, Credentials.default, existing client, and duplicate" do
+            scope = "https://www.googleapis.com/auth/cloud-platform"
+
+            expect do
+              creds = Google::Auth::Credentials.new cred_hash
+              expect(creds.client).to be_a(entry[:client_class])
+            end.not_to output.to_stderr
+
+            Dir.mktmpdir do |dir|
+              keyfile = File.join dir, "#{entry[:name]}.json"
+              File.write keyfile, cred_json
+
+              expect do
+                creds = Google::Auth::Credentials.new keyfile, scope: scope, enable_self_signed_jwt: true
+                expect(creds.client).to be_a(entry[:client_class])
+              end.not_to output.to_stderr
+            end
+
+            expect do
+              creds = Google::Auth::Credentials.new cred_hash, scope: scope, target_audience: nil
+              expect(creds.client).to be_a(entry[:client_class])
+            end.not_to output.to_stderr
+
+            ENV["TEST_CRED_TYPE_JSON_VAR"] = cred_json
+            expect do
+              creds = TestMatrixCredentials.default
+              expect(creds.client).to be_a(entry[:client_class])
+              creds_with_opts = TestMatrixCredentials.default scope: scope, enable_self_signed_jwt: true
+              expect(creds_with_opts.client).to be_a(entry[:client_class])
+            end.not_to output.to_stderr
+            ENV["TEST_CRED_TYPE_JSON_VAR"] = nil
+
+            Dir.mktmpdir do |dir|
+              adc_path = File.join dir, "adc.json"
+              File.write adc_path, cred_json
+              ENV["GOOGLE_APPLICATION_CREDENTIALS"] = adc_path
+
+              expect do
+                creds = TestMatrixCredentials.default scope: scope, enable_self_signed_jwt: true
+                expect(creds.client).to be_a(entry[:client_class])
+              end.not_to output.to_stderr
+            end
+            ENV["GOOGLE_APPLICATION_CREDENTIALS"] = nil
+
+            raw_client = Google::Auth::Credentials.new(cred_hash).client
+            expect do
+              wrapped = Google::Auth::Credentials.new raw_client, scope: scope
+              expect(wrapped.client).to equal(raw_client)
+              dup_opts = { scope: scope }
+              dup_opts[:universe_domain] = entry[:dup_universe_domain] if entry[:dup_universe_domain]
+              dup_creds = wrapped.duplicate dup_opts
+              expect(dup_creds.client).to be_a(entry[:client_class])
+              expect(dup_creds.universe_domain).to eq(entry[:dup_universe_domain]) if entry[:dup_universe_domain]
+            end.not_to output.to_stderr
+          end
+        end
+      end
+
+      it "emits no warning for Credentials.default via GOOGLE_ACCOUNT_TYPE env vars" do
+        scope = "https://www.googleapis.com/auth/cloud-platform"
+        ENV["GOOGLE_APPLICATION_CREDENTIALS"] = nil
+
+        ENV["GOOGLE_ACCOUNT_TYPE"] = "service_account"
+        ENV["GOOGLE_PRIVATE_KEY"] = default_keyfile_hash["private_key"]
+        ENV["GOOGLE_CLIENT_EMAIL"] = default_keyfile_hash["client_email"]
+        expect do
+          creds = TestMatrixCredentials.default scope: scope, enable_self_signed_jwt: true
+          expect(creds.client).to be_a(Google::Auth::ServiceAccountCredentials)
+        end.not_to output.to_stderr
+
+        ENV["GOOGLE_PRIVATE_KEY"] = nil
+        ENV["GOOGLE_CLIENT_EMAIL"] = nil
+        ENV["GOOGLE_ACCOUNT_TYPE"] = "authorized_user"
+        ENV["GOOGLE_CLIENT_ID"] = authorized_user_hash["client_id"]
+        ENV["GOOGLE_CLIENT_SECRET"] = authorized_user_hash["client_secret"]
+        ENV["GOOGLE_REFRESH_TOKEN"] = authorized_user_hash["refresh_token"]
+        expect do
+          creds = TestMatrixCredentials.default scope: scope, enable_self_signed_jwt: true
+          expect(creds.client).to be_a(Google::Auth::UserRefreshCredentials)
+        end.not_to output.to_stderr
+      end
+    end
+
+    describe "unrecognized options forwarded via Credentials.new" do
+      it "warns when universe_domain is passed to ServiceAccountCredentials via Credentials.new" do
+        expect do
+          Google::Auth::Credentials.new default_keyfile_hash, universe_domain: "example.com"
+        end.to output(
+          /Ignoring unrecognized option\(s\) for ServiceAccountCredentials: :universe_domain/
+        ).to_stderr
+      end
+
+      it "warns when universe_domain is passed to UserRefreshCredentials via Credentials.new" do
+        expect do
+          Google::Auth::Credentials.new authorized_user_hash, universe_domain: "example.com"
+        end.to output(
+          /Ignoring unrecognized option\(s\) for UserRefreshCredentials: :universe_domain/
+        ).to_stderr
+      end
+
+      it "warns when non-nil target_audience is passed to UserRefreshCredentials via Credentials.new" do
+        expect do
+          Google::Auth::Credentials.new authorized_user_hash, target_audience: "https://svc.example.com"
+        end.to output(
+          /Ignoring unrecognized option\(s\) for UserRefreshCredentials: :target_audience/
+        ).to_stderr
+      end
+
+      it "warns when universe_domain is passed to ExternalAccount::Credentials via Credentials.new" do
+        expect do
+          Google::Auth::Credentials.new external_account_hash, universe_domain: "example.com"
+        end.to output(
+          /Ignoring unrecognized option\(s\) for ExternalAccount::Credentials: :universe_domain/
+        ).to_stderr
+      end
+
+      it "warns when universe_domain is passed to ImpersonatedServiceAccountCredentials via Credentials.new" do
+        expect do
+          Google::Auth::Credentials.new impersonated_sa_hash, universe_domain: "example.com"
+        end.to output(
+          /Ignoring unrecognized option\(s\) for ImpersonatedServiceAccountCredentials: :universe_domain/
+        ).to_stderr
+      end
+
+      it "still warns when an unrecognized option has a nil value" do
+        expect do
+          Google::Auth::Credentials.new default_keyfile_hash, universe_domain: nil
+        end.to output(
+          /Ignoring unrecognized option\(s\) for ServiceAccountCredentials: :universe_domain/
+        ).to_stderr
+
+        expect do
+          Google::Auth::Credentials.new authorized_user_hash, universe_domain: nil
+        end.to output(
+          /Ignoring unrecognized option\(s\) for UserRefreshCredentials: :universe_domain/
+        ).to_stderr
+      end
+    end
+  end
 end

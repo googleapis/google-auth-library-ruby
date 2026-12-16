@@ -178,6 +178,21 @@ module Google
               "Instead, the type was '#{json_key['type']}'."
       end
 
+      # @private
+      # Warns if an options hash contains keys not in the allowed list.
+      #
+      # @param options [Object] The options argument passed to the loader.
+      # @param valid_options [Array<Symbol>] Allowed symbol option keys.
+      # @param caller_name [String] Human-readable credential class name for the warning message.
+      def warn_if_unrecognized_options options, valid_options, caller_name
+        return unless options.is_a? Hash
+
+        unknown_keys = options.keys - valid_options
+        return if unknown_keys.empty?
+
+        warn "Ignoring unrecognized option(s) for #{caller_name}: #{unknown_keys.map(&:inspect).join ', '}"
+      end
+
       private
 
       def interpret_options scope, options
