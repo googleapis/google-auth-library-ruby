@@ -1,5 +1,11 @@
 # Release History
 
+### 1.17.11 (2026-12-15)
+
+#### Bug Fixes
+
+* reject WebUserAuthorizer callbacks with missing or invalid state tokens ([#627](https://github.com/googleapis/google-auth-library-ruby/issues/627)) 
+
 ### 1.17.10 (2026-12-05)
 
 #### Bug Fixes
