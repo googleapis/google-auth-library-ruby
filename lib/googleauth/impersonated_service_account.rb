@@ -115,13 +115,13 @@ module Google
         if options.is_a?(Hash) && options[:json_key_io]
           unless options[:base_credentials] || options[:source_credentials]
             CredentialsLoader.warn_if_unrecognized_options(
-              options, VALID_JSON_MAKE_CREDS_OPTIONS, "ImpersonatedServiceAccountCredentials.make_creds"
+              options, VALID_JSON_MAKE_CREDS_OPTIONS, "ImpersonatedServiceAccountCredentials"
             )
           end
           make_creds_from_json options
         else
           CredentialsLoader.warn_if_unrecognized_options(
-            options, VALID_MAKE_CREDS_OPTIONS, "ImpersonatedServiceAccountCredentials.make_creds"
+            options, VALID_MAKE_CREDS_OPTIONS, "ImpersonatedServiceAccountCredentials"
           )
           new options
         end

@@ -151,7 +151,7 @@ describe Google::Auth::ServiceAccountCredentials do
         json_key_io: StringIO.new(cred_json_text),
         scopes: ["https://www.googleapis.com/auth/userinfo.profile"]
       )
-    end.to output(/Unrecognized option\(s\) for ServiceAccountCredentials\.make_creds: :scopes/).to_stderr
+    end.to output(/Ignoring unrecognized option\(s\) for ServiceAccountCredentials: :scopes/).to_stderr
   end
 
   it "warns when string key option names are provided" do
@@ -160,7 +160,7 @@ describe Google::Auth::ServiceAccountCredentials do
         json_key_io: StringIO.new(cred_json_text),
         "scope" => ["https://www.googleapis.com/auth/userinfo.profile"]
       )
-    end.to output(/Unrecognized option\(s\) for ServiceAccountCredentials\.make_creds: "scope"/).to_stderr
+    end.to output(/Ignoring unrecognized option\(s\) for ServiceAccountCredentials: "scope"/).to_stderr
   end
 
   it "warns when an unrecognized option has a nil value" do
@@ -169,7 +169,7 @@ describe Google::Auth::ServiceAccountCredentials do
         json_key_io: StringIO.new(cred_json_text),
         universe_domain: nil
       )
-    end.to output(/Unrecognized option\(s\) for ServiceAccountCredentials\.make_creds: :universe_domain/).to_stderr
+    end.to output(/Ignoring unrecognized option\(s\) for ServiceAccountCredentials: :universe_domain/).to_stderr
   end
 
   it "keeps VALID_MAKE_CREDS_OPTIONS accessible for backwards compatibility" do

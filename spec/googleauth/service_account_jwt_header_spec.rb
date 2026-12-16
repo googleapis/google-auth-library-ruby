@@ -84,7 +84,7 @@ describe Google::Auth::ServiceAccountJwtHeaderCredentials do
             key => value
           )
         end.to output(
-          /Unrecognized option\(s\) for ServiceAccountJwtHeaderCredentials\.make_creds: #{pattern.source}/
+          /Ignoring unrecognized option\(s\) for ServiceAccountJwtHeaderCredentials: #{pattern.source}/
         ).to_stderr
       end
     end

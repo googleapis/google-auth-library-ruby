@@ -132,7 +132,7 @@ describe Google::Auth::UserRefreshCredentials do
             :json_key_io => StringIO.new(cred_json_text),
             key => value
           )
-        end.to output(/Unrecognized option\(s\) for UserRefreshCredentials\.make_creds: #{pattern.source}/).to_stderr
+        end.to output(/Ignoring unrecognized option\(s\) for UserRefreshCredentials: #{pattern.source}/).to_stderr
       end
     end
 

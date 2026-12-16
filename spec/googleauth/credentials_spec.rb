@@ -1000,7 +1000,7 @@ describe Google::Auth::Credentials, :private do
         expect do
           Google::Auth::Credentials.new default_keyfile_hash, universe_domain: "example.com"
         end.to output(
-          /Unrecognized option\(s\) for ServiceAccountCredentials\.make_creds: :universe_domain/
+          /Ignoring unrecognized option\(s\) for ServiceAccountCredentials: :universe_domain/
         ).to_stderr
       end
 
@@ -1008,7 +1008,7 @@ describe Google::Auth::Credentials, :private do
         expect do
           Google::Auth::Credentials.new authorized_user_hash, universe_domain: "example.com"
         end.to output(
-          /Unrecognized option\(s\) for UserRefreshCredentials\.make_creds: :universe_domain/
+          /Ignoring unrecognized option\(s\) for UserRefreshCredentials: :universe_domain/
         ).to_stderr
       end
 
@@ -1016,7 +1016,7 @@ describe Google::Auth::Credentials, :private do
         expect do
           Google::Auth::Credentials.new authorized_user_hash, target_audience: "https://svc.example.com"
         end.to output(
-          /Unrecognized option\(s\) for UserRefreshCredentials\.make_creds: :target_audience/
+          /Ignoring unrecognized option\(s\) for UserRefreshCredentials: :target_audience/
         ).to_stderr
       end
 
@@ -1024,7 +1024,7 @@ describe Google::Auth::Credentials, :private do
         expect do
           Google::Auth::Credentials.new external_account_hash, universe_domain: "example.com"
         end.to output(
-          /Unrecognized option\(s\) for ExternalAccount::Credentials\.make_creds: :universe_domain/
+          /Ignoring unrecognized option\(s\) for ExternalAccount::Credentials: :universe_domain/
         ).to_stderr
       end
 
@@ -1032,7 +1032,7 @@ describe Google::Auth::Credentials, :private do
         expect do
           Google::Auth::Credentials.new impersonated_sa_hash, universe_domain: "example.com"
         end.to output(
-          /Unrecognized option\(s\) for ImpersonatedServiceAccountCredentials\.make_creds: :universe_domain/
+          /Ignoring unrecognized option\(s\) for ImpersonatedServiceAccountCredentials: :universe_domain/
         ).to_stderr
       end
 
@@ -1040,13 +1040,13 @@ describe Google::Auth::Credentials, :private do
         expect do
           Google::Auth::Credentials.new default_keyfile_hash, universe_domain: nil
         end.to output(
-          /Unrecognized option\(s\) for ServiceAccountCredentials\.make_creds: :universe_domain/
+          /Ignoring unrecognized option\(s\) for ServiceAccountCredentials: :universe_domain/
         ).to_stderr
 
         expect do
           Google::Auth::Credentials.new authorized_user_hash, universe_domain: nil
         end.to output(
-          /Unrecognized option\(s\) for UserRefreshCredentials\.make_creds: :universe_domain/
+          /Ignoring unrecognized option\(s\) for UserRefreshCredentials: :universe_domain/
         ).to_stderr
       end
     end

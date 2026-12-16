@@ -324,7 +324,9 @@ describe Google::Auth::ExternalAccount::Credentials do
               :json_key_io => StringIO.new(identity_pool_json),
               key => value
             )
-          end.to output(/Unrecognized option\(s\) for ExternalAccount::Credentials\.make_creds: #{pattern.source}/).to_stderr
+          end.to output(
+            /Ignoring unrecognized option\(s\) for ExternalAccount::Credentials: #{pattern.source}/
+          ).to_stderr
         end
       end
 

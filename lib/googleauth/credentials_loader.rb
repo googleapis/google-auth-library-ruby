@@ -183,14 +183,14 @@ module Google
       #
       # @param options [Object] The options argument passed to the loader.
       # @param valid_options [Array<Symbol>] Allowed symbol option keys.
-      # @param caller_name [String] Human-readable method name for the warning message.
+      # @param caller_name [String] Human-readable credential class name for the warning message.
       def warn_if_unrecognized_options options, valid_options, caller_name
         return unless options.is_a? Hash
 
         unknown_keys = options.keys - valid_options
         return if unknown_keys.empty?
 
-        warn "Unrecognized option(s) for #{caller_name}: #{unknown_keys.map(&:inspect).join ', '}"
+        warn "Ignoring unrecognized option(s) for #{caller_name}: #{unknown_keys.map(&:inspect).join ', '}"
       end
 
       private

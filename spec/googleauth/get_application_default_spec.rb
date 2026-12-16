@@ -164,7 +164,7 @@ describe "#get_application_default" do
         expect do
           Google::Auth.get_application_default @scope, universe_domain: "example.com"
         end.to output(
-          /Unrecognized option\(s\) for #{expected_class_name}\.make_creds: :universe_domain/
+          /Ignoring unrecognized option\(s\) for #{expected_class_name}: :universe_domain/
         ).to_stderr
       end
     end

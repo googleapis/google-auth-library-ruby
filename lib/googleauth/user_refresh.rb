@@ -54,9 +54,7 @@ module Google
       # @param json_key_io [IO] An IO object containing the JSON key
       # @param scope [string|array|nil] the scope(s) to access
       def self.make_creds options = {} # rubocop:disable Metrics/MethodLength
-        CredentialsLoader.warn_if_unrecognized_options(
-          options, VALID_MAKE_CREDS_OPTIONS, "UserRefreshCredentials.make_creds"
-        )
+        CredentialsLoader.warn_if_unrecognized_options options, VALID_MAKE_CREDS_OPTIONS, "UserRefreshCredentials"
         json_key_io, scope = options.values_at :json_key_io, :scope
         user_creds = if json_key_io
                        json_key = JSON.parse json_key_io.read

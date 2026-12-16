@@ -55,7 +55,7 @@ module Google
       # @param scope [string|array|nil] the scope(s) to access
       def self.make_creds options = {}
         CredentialsLoader.warn_if_unrecognized_options(
-          options, VALID_MAKE_CREDS_OPTIONS, "ServiceAccountJwtHeaderCredentials.make_creds"
+          options, VALID_MAKE_CREDS_OPTIONS, "ServiceAccountJwtHeaderCredentials"
         )
         json_key_io, scope = options.values_at :json_key_io, :scope
         new json_key_io: json_key_io, scope: scope

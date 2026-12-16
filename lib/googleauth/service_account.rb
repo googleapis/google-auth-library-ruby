@@ -85,8 +85,7 @@ module Google
       #   if required credential fields (private_key or client_email) are missing,
       #   or if target_audience is specified for a non-default universe domain
       def self.make_creds options = {}
-        CredentialsLoader.warn_if_unrecognized_options options, VALID_MAKE_CREDS_OPTIONS,
-                                                       "ServiceAccountCredentials.make_creds"
+        CredentialsLoader.warn_if_unrecognized_options options, VALID_MAKE_CREDS_OPTIONS, "ServiceAccountCredentials"
 
         json_key_io, scope, enable_self_signed_jwt, target_audience, audience, token_credential_uri =
           options.values_at :json_key_io, :scope, :enable_self_signed_jwt, :target_audience,

@@ -327,7 +327,7 @@ describe Google::Auth::ImpersonatedServiceAccountCredentials do
               key => value
             )
           end.to output(
-            /Unrecognized option\(s\) for ImpersonatedServiceAccountCredentials\.make_creds: #{pattern.source}/
+            /Ignoring unrecognized option\(s\) for ImpersonatedServiceAccountCredentials: #{pattern.source}/
           ).to_stderr
         end
       end
@@ -475,7 +475,7 @@ describe Google::Auth::ImpersonatedServiceAccountCredentials do
             key => value
           )
         end.to output(
-          /Unrecognized option\(s\) for ImpersonatedServiceAccountCredentials\.make_creds: #{pattern.source}/
+          /Ignoring unrecognized option\(s\) for ImpersonatedServiceAccountCredentials: #{pattern.source}/
         ).to_stderr
       end
     end
@@ -506,7 +506,7 @@ describe Google::Auth::ImpersonatedServiceAccountCredentials do
       )
       expect(status.success?).to be(true), "Standalone require failed: #{stderr}"
       expect(stderr).to include(
-        "Unrecognized option(s) for ImpersonatedServiceAccountCredentials.make_creds: :universe_domain"
+        "Ignoring unrecognized option(s) for ImpersonatedServiceAccountCredentials: :universe_domain"
       )
     end
   end
