@@ -45,13 +45,18 @@ module Google
 
       # @private Default universe domain.
       DEFAULT_UNIVERSE_DOMAIN = "googleapis.com".freeze
-      private_constant :DEFAULT_UNIVERSE_DOMAIN
+      # @private
+      VALID_MAKE_CREDS_OPTIONS = [:json_key_io, :scope, :default_connection, :connection_builder].freeze
+      private_constant :DEFAULT_UNIVERSE_DOMAIN, :VALID_MAKE_CREDS_OPTIONS
 
       # Create a UserRefreshCredentials.
       #
       # @param json_key_io [IO] An IO object containing the JSON key
       # @param scope [string|array|nil] the scope(s) to access
       def self.make_creds options = {} # rubocop:disable Metrics/MethodLength
+        CredentialsLoader.warn_if_unrecognized_options(
+          options, VALID_MAKE_CREDS_OPTIONS, "UserRefreshCredentials.make_creds"
+        )
         json_key_io, scope = options.values_at :json_key_io, :scope
         user_creds = if json_key_io
                        json_key = JSON.parse json_key_io.read
