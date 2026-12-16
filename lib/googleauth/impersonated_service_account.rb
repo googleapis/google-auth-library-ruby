@@ -43,7 +43,6 @@ module Google
       ].freeze
 
       # @private
-      # TODO: Honor :default_connection and :connection_builder (see #621).
       VALID_JSON_MAKE_CREDS_OPTIONS = [:json_key_io, :scope, :default_connection, :connection_builder].freeze
       private_constant :VALID_MAKE_CREDS_OPTIONS, :VALID_JSON_MAKE_CREDS_OPTIONS
 
