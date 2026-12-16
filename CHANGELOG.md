@@ -1,5 +1,14 @@
 # Release History
 
+### 1.18.0 (2026-12-16)
+
+#### Features
+
+* clarify Credentials options and warn on unrecognized make_creds options ([#633](https://github.com/googleapis/google-auth-library-ruby/issues/633)) 
+#### Bug Fixes
+
+* honor connection options for external account and impersonated credentials ([#622](https://github.com/googleapis/google-auth-library-ruby/issues/622)) ([0238340](https://github.com/googleapis/google-auth-library-ruby/commit/02383402a11287e3d4f9608784af7ba23d12f2a0)), refs [#621](https://github.com/googleapis/google-auth-library-ruby/issues/621)
+
 ### 1.17.11 (2026-12-15)
 
 #### Bug Fixes
