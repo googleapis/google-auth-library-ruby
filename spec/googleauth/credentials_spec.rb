@@ -617,6 +617,102 @@ describe Google::Auth::Credentials, :private do
     end
   end
 
+  describe "universe_domain option" do
+    let(:custom_universe_domain) { "example.com" }
+
+    def with_keyfile hash
+      Dir.mktmpdir do |dir|
+        keyfile = File.join dir, "keyfile.json"
+        File.write keyfile, JSON.generate(hash)
+        yield keyfile
+      end
+    end
+
+    context "with a credential hash" do
+      it "defaults to googleapis.com when neither the hash nor the options specify one" do
+        creds = Google::Auth::Credentials.new default_keyfile_hash
+        expect(creds.universe_domain).to eq("googleapis.com")
+      end
+
+      it "uses the option when the hash does not specify one" do
+        creds = nil
+        expect { creds = Google::Auth::Credentials.new default_keyfile_hash, universe_domain: custom_universe_domain }
+          .to_not output.to_stderr
+        expect(creds.universe_domain).to eq(custom_universe_domain)
+        expect(creds.client.universe_domain).to eq(custom_universe_domain)
+      end
+
+      it "accepts the option with a string key" do
+        creds = Google::Auth::Credentials.new default_keyfile_hash, "universe_domain" => custom_universe_domain
+        expect(creds.universe_domain).to eq(custom_universe_domain)
+      end
+
+      it "prefers the universe domain from the hash over the option" do
+        hash = default_keyfile_hash.merge "universe_domain" => "from-hash.example"
+        creds = Google::Auth::Credentials.new hash, universe_domain: custom_universe_domain
+        expect(creds.universe_domain).to eq("from-hash.example")
+      end
+
+      it "uses the option when the hash specifies a nil universe domain" do
+        hash = default_keyfile_hash.merge "universe_domain" => nil
+        creds = Google::Auth::Credentials.new hash, universe_domain: custom_universe_domain
+        expect(creds.universe_domain).to eq(custom_universe_domain)
+      end
+
+      it "does not modify the hash that was passed in" do
+        hash = default_keyfile_hash.dup
+        Google::Auth::Credentials.new hash, universe_domain: custom_universe_domain
+        expect(hash).to eq(default_keyfile_hash)
+      end
+    end
+
+    context "with a keyfile path" do
+      it "uses the option when the keyfile does not specify a universe domain" do
+        with_keyfile default_keyfile_hash do |keyfile|
+          creds = nil
+          expect { creds = Google::Auth::Credentials.new keyfile, universe_domain: custom_universe_domain }
+            .to_not output.to_stderr
+          expect(creds.universe_domain).to eq(custom_universe_domain)
+        end
+      end
+
+      it "uses the option when passed a Pathname" do
+        with_keyfile default_keyfile_hash do |keyfile|
+          creds = Google::Auth::Credentials.new Pathname.new(keyfile), universe_domain: custom_universe_domain
+          expect(creds.universe_domain).to eq(custom_universe_domain)
+        end
+      end
+
+      it "prefers the universe domain from the keyfile over the option" do
+        with_keyfile default_keyfile_hash.merge("universe_domain" => "from-keyfile.example") do |keyfile|
+          creds = Google::Auth::Credentials.new keyfile, universe_domain: custom_universe_domain
+          expect(creds.universe_domain).to eq("from-keyfile.example")
+        end
+      end
+    end
+
+    context "with user refresh credentials" do
+      let :user_refresh_hash do
+        {
+          "type"          => "authorized_user",
+          "client_id"     => "client_id",
+          "client_secret" => "client_secret",
+          "refresh_token" => "refresh_token"
+        }
+      end
+
+      it "accepts the default universe domain" do
+        creds = Google::Auth::Credentials.new user_refresh_hash, universe_domain: "googleapis.com"
+        expect(creds.universe_domain).to eq("googleapis.com")
+      end
+
+      it "raises when a non-default universe domain is requested" do
+        expect { Google::Auth::Credentials.new user_refresh_hash, universe_domain: custom_universe_domain }
+          .to raise_error Google::Auth::InitializationError, /only supported in the default universe/
+      end
+    end
+  end
+
   it "does not fetch access token when initialized with a Signet::OAuth2::Client object that already has a token" do
     signet = Signet::OAuth2::Client.new access_token: token # Client#needs_access_token? will return false
     creds = Google::Auth::Credentials.new signet

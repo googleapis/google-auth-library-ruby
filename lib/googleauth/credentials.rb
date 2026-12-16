@@ -388,6 +388,8 @@ module Google
       #
       #     * `:scope` - the scope for the client
       #     * `:target_audience` - the target audience for the client
+      #     * `:universe_domain` - the universe domain for the client, used only when the
+      #       source credentials do not specify one
       #
       #   Any other options in the `options` hash are passed directly to the
       #   inner client constructor. This allows you to configure additional
@@ -524,6 +526,10 @@ module Google
       # Initializes the Signet client.
       def self.init_client hash, options = {}
         options = update_client_options options
+        # The universe domain is read by the credential classes from the JSON key, where
+        # update_from_hash and update_from_filepath have already placed it. It is not an
+        # option their constructors recognize, so it must not be forwarded as one.
+        options.delete :universe_domain
         io = StringIO.new JSON.generate hash
 
         # Determine the class, which consumes the IO stream
@@ -636,6 +642,7 @@ module Google
         hash = stringify_hash_keys hash
         hash["scope"] ||= options[:scope]
         hash["target_audience"] ||= options[:target_audience]
+        hash["universe_domain"] ||= options[:universe_domain]
         @project_id ||= hash["project_id"] || hash["project"]
         @quota_project_id ||= hash["quota_project_id"]
         @client = self.class.init_client hash, options
@@ -646,6 +653,7 @@ module Google
         json = JSON.parse ::File.read(path)
         json["scope"] ||= options[:scope]
         json["target_audience"] ||= options[:target_audience]
+        json["universe_domain"] ||= options[:universe_domain]
         @project_id ||= json["project_id"] || json["project"]
         @quota_project_id ||= json["quota_project_id"]
         @client = self.class.init_client json, options
