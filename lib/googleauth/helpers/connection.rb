@@ -32,8 +32,18 @@ module Google
           @default_connection = conn
         end
 
+        def connection_builder
+          @connection_builder
+        end
+
+        def connection_builder= builder
+          @connection_builder = builder
+        end
+
+        # Returns the connection for the next request. A connection builder
+        # is called each time, so each request can get a new connection.
         def connection
-          @default_connection || Faraday.default_connection
+          @connection_builder&.call || @default_connection || Faraday.default_connection
         end
       end
     end
