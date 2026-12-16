@@ -410,10 +410,22 @@ module Google
       #   loading from a JSON keyfile or `Hash`, `universe_domain` is read from
       #   the `"universe_domain"` field in the credential payload (defaulting to
       #   `"googleapis.com"` when omitted). To specify or change `universe_domain`
-      #   programmatically, include `"universe_domain"` in the hash, construct the
-      #   underlying credential class directly with `universe_domain:`, set
-      #   `#universe_domain=`, or call {#duplicate} with `universe_domain:`
-      #   (where supported by the inner client).
+      #   programmatically, include `"universe_domain"` in the JSON/hash payload
+      #   or construct the underlying credential class directly. Support for
+      #   changing `universe_domain` after creation varies by inner client type:
+      #
+      #     * {ServiceAccountCredentials}, {ServiceAccountJwtHeaderCredentials},
+      #       {APIKeyCredentials}, and {BearerTokenCredentials} support
+      #       `#universe_domain=` and `#duplicate(universe_domain:)`.
+      #     * {ExternalAccount} credentials support `#universe_domain=` (they do
+      #       not implement `#duplicate`).
+      #     * {GCECredentials}: pass `universe_domain:` to `GCECredentials.new`
+      #       so token refreshes do not overwrite it.
+      #     * {ImpersonatedServiceAccountCredentials} derives `universe_domain`
+      #       from its source credentials (`#universe_domain=` is not defined and
+      #       `#duplicate` ignores `:universe_domain`).
+      #     * {UserRefreshCredentials} only supports `"googleapis.com"`
+      #       (non-default values raise {InitializationError}).
       #
       # @raise [Google::Auth::InitializationError] If source_creds is nil
       # @raise [ArgumentError] If both scope and target_audience are specified
@@ -608,7 +620,14 @@ module Google
       #   most importantly (but not limited to) the following:
       #
       #     * `:scope` - the scope for the client
-      #     * `:universe_domain` - the universe domain for the client (when supported by the inner client)
+      #     * `:universe_domain` - the universe domain for the client (supported by
+      #       {ServiceAccountCredentials}, {ServiceAccountJwtHeaderCredentials},
+      #       {APIKeyCredentials}, and {BearerTokenCredentials}; for {GCECredentials},
+      #       pass `universe_domain:` to `GCECredentials.new` instead so token
+      #       refreshes do not overwrite it; {UserRefreshCredentials} raises
+      #       {InitializationError} for non-default values;
+      #       {ImpersonatedServiceAccountCredentials} ignores it; {ExternalAccount}
+      #       credentials do not implement `#duplicate`)
       #
       # @return [Credentials]
       def duplicate options = {}
