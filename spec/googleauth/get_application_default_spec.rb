@@ -121,6 +121,34 @@ describe "#get_application_default" do
       end
     end
 
+    it "does not warn or mutate when hash-only options including frozen hashes are passed" do
+      Dir.mktmpdir do |dir|
+        key_path = File.join dir, "my_cert_file"
+        FileUtils.mkdir_p File.dirname(key_path)
+        File.write key_path, cred_json_text
+        ENV[@var_name] = key_path
+        conn = Faraday.new headers: { "User-Agent" => "adc-hash-only" }
+        expected_class =
+          if cred_json[:type] == "service_account"
+            Google::Auth::ServiceAccountCredentials
+          else
+            Google::Auth::UserRefreshCredentials
+          end
+        creds = nil
+        expect do
+          creds = Google::Auth.get_application_default({ connection: conn }.freeze)
+        end.not_to output.to_stderr
+        expect(creds).to be_a(expected_class)
+
+        scoped_creds = nil
+        expect do
+          scoped_creds = Google::Auth.get_application_default scope: @scope, connection: conn
+        end.not_to output.to_stderr
+        expect(scoped_creds).to be_a(expected_class)
+        expect(scoped_creds.scope).to eq([@scope])
+      end
+    end
+
     it "warns when an unrecognized option is passed" do
       Dir.mktmpdir do |dir|
         key_path = File.join dir, "my_cert_file"
@@ -213,6 +241,23 @@ describe "#get_application_default" do
           creds = nil
           expect do
             creds = Google::Auth.get_application_default @scope, connection: conn, default_connection: conn
+          end.not_to output.to_stderr
+          expect(creds).to be gce_credentials
+        end
+      end
+
+      it "normalizes hash-only options before passing to GCECredentials" do
+        conn = Faraday.new
+        gce_credentials = instance_double(GCECredentials)
+        allow(GCECredentials).to receive(:on_gce?).with({ connection: conn }).and_return(true)
+        allow(GCECredentials).to receive(:new).with({ connection: conn, scope: nil }).and_return(gce_credentials)
+
+        Dir.mktmpdir do |dir|
+          ENV.delete @var_name unless ENV[@var_name].nil?
+          ENV["HOME"] = dir
+          creds = nil
+          expect do
+            creds = Google::Auth.get_application_default connection: conn
           end.not_to output.to_stderr
           expect(creds).to be gce_credentials
         end
