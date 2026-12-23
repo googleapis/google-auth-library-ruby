@@ -104,6 +104,8 @@ module Google
         # subject token, such as from AWS IMDS or `credential_source.url`. A
         # connection with an explicit `proxy:` sends all of these through the
         # proxy, including requests to link-local metadata addresses.
+        # By default each request uses a dedicated Net::HTTP connection.
+        # Custom connections must not follow redirects automatically.
         #
         # @param options [Hash] Connection options
         # @option options [Proc] :connection_builder A `Proc` that returns a

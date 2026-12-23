@@ -14,6 +14,7 @@
 
 require "googleauth/credentials_loader"
 require "googleauth/errors"
+require "googleauth/helpers/connection"
 require "googleauth/scope_util"
 require "googleauth/signet"
 require "json"
@@ -154,10 +155,11 @@ module Google
       # Revokes the credential
       #
       # @param [Hash] options Options for revoking the credential
-      # @option options [Faraday::Connection] :connection The connection to use
+      # @option options [Faraday::Connection] :connection The connection to use for revocation.
+      #   Defaults to a dedicated Net::HTTP connection. Custom connections must not follow redirects automatically.
       # @raise [Google::Auth::AuthorizationError] If the revocation request fails
       def revoke! options = {}
-        c = options[:connection] || Faraday.default_connection
+        c = options[:connection] || Helpers::Connection.new_connection
 
         retry_with_error do
           resp = c.post(REVOKE_TOKEN_URI, token: refresh_token || access_token)

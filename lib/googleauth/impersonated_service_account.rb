@@ -303,6 +303,8 @@ module Google
       # Sets the connection for the impersonation request. The source
       # credentials keep their own connection; when built from JSON, as with
       # application default credentials, they get the same options.
+      # By default each impersonation request uses a dedicated Net::HTTP connection.
+      # Custom connections must not follow redirects automatically.
       #
       # @param options [Hash] Connection options
       # @option options [Proc] :connection_builder A `Proc` that returns a

@@ -43,7 +43,8 @@ module Google
     # @param options [Hash] Connection options. These may be used to configure
     #     the `Faraday::Connection` used for outgoing HTTP requests. For
     #     example, if a connection proxy must be used in the current network,
-    #     you may provide a connection with with the needed proxy options.
+    #     you may provide a connection with the needed proxy options. Connections
+    #     supplied directly or by a builder must not follow redirects automatically.
     #     The following keys are recognized:
     #     * `:default_connection` The connection object to use for token
     #       refresh requests.

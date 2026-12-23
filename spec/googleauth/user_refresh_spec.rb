@@ -452,6 +452,25 @@ describe Google::Auth::UserRefreshCredentials do
     end
   end
 
+  it "uses a dedicated connection for revocation" do
+    expect(Faraday).not_to receive(:default_connection)
+    expect(Faraday).not_to receive(:default_connection_options)
+    stub_request(:post, UserRefreshCredentials::REVOKE_TOKEN_URI).to_return(body: "{}")
+
+    @client.revoke!
+  end
+
+  it "honors an explicit revocation connection" do
+    connection = Faraday.new(headers: { "X-Application" => "configured" })
+    request = stub_request(:post, UserRefreshCredentials::REVOKE_TOKEN_URI)
+      .with(headers: { "X-Application" => "configured" }).to_return(body: "{}")
+
+    @client.revoke! connection: connection
+
+    expect(request).to have_been_requested.once
+    expect(@client.refresh_token).to be_nil
+  end
+
   describe "when revoking a refresh token" do
     let(:response_body) { "{}" }
     let :stub do

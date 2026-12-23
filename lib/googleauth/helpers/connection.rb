@@ -22,6 +22,15 @@ module Google
     module Helpers
       # Connection provides a Faraday connection for use with Google::Auth.
       module Connection
+        # @private
+        # Faraday.new merges application-wide options, including middleware.
+        def self.new_connection
+          Faraday::Connection.new do |builder|
+            builder.request :url_encoded
+            builder.adapter :net_http
+          end
+        end
+
         module_function
 
         def default_connection
@@ -43,7 +52,7 @@ module Google
         # Returns the connection for the next request. A connection builder
         # is called each time, so each request can get a new connection.
         def connection
-          @connection_builder&.call || @default_connection || Faraday.default_connection
+          @connection_builder&.call || @default_connection || Helpers::Connection.new_connection
         end
       end
     end
