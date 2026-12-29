@@ -559,11 +559,35 @@ describe Google::Auth::ExternalAccount::Credentials do
       creds.instance_variable_get(:@sts_client).send(:connection)
     end
 
-    it "uses Faraday.default_connection without connection options" do
-      creds = make_creds identity_pool_json
+    it "uses a dedicated connection for subject token retrieval and exchange" do
+      url = "https://idp.example.com/subject-token"
+      creds = make_creds identity_pool_json.merge(credential_source: { url: url })
+      allow(Faraday).to receive(:default_connection).and_return(Faraday.new { |f| f.adapter :test })
+      allow(Faraday).to receive(:default_adapter).and_return(:test)
+      defaults = Faraday::ConnectionOptions.new(headers: { "X-Application" => "unrelated" })
+      allow(Faraday).to receive(:default_connection_options).and_return(defaults)
+      retrieval = stub_request(:get, url).to_return(body: "subject-token")
+      exchange = stub_request(:post, identity_pool_json[:token_url])
+        .to_return(body: JSON.generate(access_token: "exchanged-token", expires_in: 3600))
 
-      expect(creds.send(:connection)).to be(Faraday.default_connection)
-      expect(sts_connection(creds)).to be(Faraday.default_connection)
+      creds.fetch_access_token!
+
+      expect(creds.access_token).to eq("exchanged-token")
+      expect(retrieval).to have_been_requested.once
+      expect(exchange).to have_been_requested.once
+      expect(a_request(:any, /./).with(headers: { "X-Application" => "unrelated" })).not_to have_been_made
+    end
+
+    it "falls back to the explicit default on a nil builder result" do
+      connection.headers["X-Application"] = "configured"
+      creds = make_creds identity_pool_json, default_connection: connection, connection_builder: -> { nil }
+      exchange = stub_request(:post, identity_pool_json[:token_url])
+        .with(headers: { "X-Application" => "configured" })
+        .to_return(body: JSON.generate(access_token: "exchanged-token", expires_in: 3600))
+
+      creds.fetch_access_token!
+
+      expect(exchange).to have_been_requested.once
     end
 
     it "uses :default_connection for identity pool credentials" do

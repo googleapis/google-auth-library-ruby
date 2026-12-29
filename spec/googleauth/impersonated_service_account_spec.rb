@@ -720,10 +720,18 @@ describe Google::Auth::ImpersonatedServiceAccountCredentials do
       )
     end
 
-    it "uses Faraday.default_connection without connection options" do
+    it "uses a dedicated connection for impersonation without changing the source" do
       creds = make_creds
+      creds.source_credentials.access_token = "source-token"
+      allow(Faraday).to receive(:default_connection).and_return(Faraday.new { |f| f.adapter :test })
+      request = stub_request(:post, impersonation_url)
+        .with(headers: { "Authorization" => "Bearer source-token" })
+        .to_return(body: JSON.generate(accessToken: "impersonated-token", expireTime: (Time.now + 3600).utc.iso8601))
 
-      expect(creds.send(:connection)).to be(Faraday.default_connection)
+      creds.apply!({})
+
+      expect(request).to have_been_requested.once
+      expect(creds.access_token).to eq("impersonated-token")
       expect(creds.source_credentials.build_default_connection).to be_nil
     end
 

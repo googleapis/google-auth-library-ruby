@@ -37,6 +37,8 @@ module Google
         URLENCODED_HEADERS = { "Content-Type": "application/x-www-form-urlencoded" }.freeze
 
         # Create a new instance of the STSClient.
+        # By default each exchange uses a dedicated Net::HTTP connection.
+        # Custom connections must not follow redirects automatically.
         #
         # @param [Hash] options Configuration options
         # @option options [String] :token_exchange_endpoint The token exchange endpoint
